@@ -66,7 +66,7 @@ Messages between the two sessions only wake the other side up; every decision go
 
 The authoritative per-project file list — what each file is for, who reads it, who writes it — is the 「文件分工」 table in [`templates/WORKFLOW.md`](templates/WORKFLOW.md). This README deliberately doesn't restate the count; a copied number drifts. The ones you touch most:
 
-- **`WORKFLOW.md`** — the rules both roles share: the Worker's responsibilities, switch trigger conditions, and the `context.md` write formats. Both models read this on startup so behavior stays consistent. The Overseer-only rules (workflow modes, third-party review, phase close, handoff review) live in **`.workflow/overseer.md`**, which the Overseer reads in full. The Worker normally does not; it opens a chapter there only when a task line or a pointer in `WORKFLOW.md` names it.
+- **`WORKFLOW.md`** — the rules both roles share: the Worker's responsibilities, switch trigger conditions, and the `context.md` write formats. Both models read this on startup so behavior stays consistent. The Overseer-only rules (workflow modes, third-party review, phase close, handoff review) live in **`.workflow/overseer.md`**, which the Overseer reads in full. The Worker normally does not; it opens a chapter there only when a task line or a pointer in `WORKFLOW.md` names it. Competition-mode details (judging chain, final selection, noise band) live in **`.workflow/competition.md`**, read only for the opening baseline, at direction checkpoints, and before the final selection. Project-mode details (the outcome chain from local gates to the final judgment, the gate list, the gate-weakening pre-check, contract paths) live in **`.workflow/outcome.md`**, read at kickoff, when writing completion criteria, at review and at phase close. Research-mode details (the holdout: before seeing any result, write down the claim to be judged and set aside evidence the iteration loop never sees, used once and never a gate) live in **`.workflow/research.md`**, read at research-mode kickoff and when reviewing handoffs; **`.workflow/notes.md`** holds examples and history moved out of the always-read files to keep them within budget.
 - **`CLAUDE.md`** — project-level startup instructions: every session must (1) read `WORKFLOW.md`, (2) read `context.md` (top status block first, then latest history), (3) restate "I am [role], current task is: [summary]" and begin.
 - **`context.md`** — the core. A top `## Current State` block (rewritten by the Overseer each round — the latest task list; the Worker only appends new entries to the backlog and unverified-premise lists, never overwrites it) plus an append-only history log (timestamped records of every decision and execution step).
 
@@ -134,7 +134,8 @@ cp -r templates/. ~/.dual-model/templates/
 #     watcher — copying them is harmless
 mkdir -p ~/.claude/scripts
 #     handoff-check.py mechanically checks the Worker's handoff block (commit sha, required fields, `rc=` in gate results) and is run by both roles
-cp scripts/security-scan.sh scripts/dual-model-mode.sh scripts/k10-*.py scripts/ctx-*.py scripts/sessions-md.py scripts/handoff-check.py ~/.claude/scripts/
+#     gate-diff.sh (gate-weakening pre-check: deleted tests, skip markers, net-deleted asserts) is run by the Overseer every round, next to security-scan.sh
+cp scripts/security-scan.sh scripts/gate-diff.sh scripts/dual-model-mode.sh scripts/k10-*.py scripts/ctx-*.py scripts/sessions-md.py scripts/handoff-check.py ~/.claude/scripts/
 
 # 3. Export your DeepSeek key in your shell profile (NEVER commit this)
 echo 'export DEEPSEEK_API_KEY="sk-your-deepseek-key"' >> ~/.bashrc
@@ -177,6 +178,7 @@ Copy-Item -Recurse -Force templates\.workflow "$env:USERPROFILE\.dual-model\temp
 # 2b. Install the security precheck script (runs under Git Bash, which comes with Git for Windows — Claude Code does not ship it)
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\scripts" | Out-Null
 Copy-Item scripts\security-scan.sh "$env:USERPROFILE\.claude\scripts\"
+Copy-Item scripts\gate-diff.sh "$env:USERPROFILE\.claude\scripts\"
 #     K10 hooks (optional, Python): the hook command tries python3 then python and only uses one that
 #     actually runs (Git Bash may find a Store stub named python3); scripts force UTF-8 I/O.
 #     2026-09-29: byte-level checked on MSI; end-to-end in CC still pending. k10-watch.py needs
@@ -266,7 +268,7 @@ This deliberately separates **fact reporting** from **risk judgment**: the Worke
 
 A paired hard rule for the Overseer: **whenever the security item is non-empty, it must invoke the `critic` subagent** (defined in [`templates/.claude/agents/critic.md`](templates/.claude/agents/critic.md), runs on Haiku) to read the relevant files and return a structured audit, rather than relying on the summary. This operationalizes the "must read code" rule without making the Overseer itself read large numbers of files — the critic does the reading and reports back; the Overseer judges from the report.
 
-That still leaves a gap: the escape hatch is gated on the Worker's self-report, and models reflexively fill "none" (see the caveat below). The fix is an objective trigger that doesn't depend on self-reporting: before every review, the Overseer runs [`scripts/security-scan.sh`](scripts/security-scan.sh) — a pure local `grep` over the diff's added lines (zero token cost, no model call) that flags security-sensitive keywords (auth/secrets, SQL, command execution, path traversal, outbound requests). **A hit or a non-empty security item — either one — forces the `critic` invocation.** A hit doesn't mean there's a real problem, only that review gets escalated to mandatory; the script is a trigger, not a verdict.
+That still leaves a gap: the escape hatch is gated on the Worker's self-report, and models reflexively fill "none" (see the caveat below). The fix is an objective trigger that doesn't depend on self-reporting: before every review, the Overseer runs [`scripts/security-scan.sh`](scripts/security-scan.sh) — a pure local `grep` over the diff's added lines (zero token cost, no model call) that flags security-sensitive keywords (auth/secrets, SQL, command execution, path traversal, outbound requests). **A hit or a non-empty security item — either one — forces the `critic` invocation.** A hit doesn't mean there's a real problem, only that review gets escalated to mandatory; the script is a trigger, not a verdict. If the project lists contract paths (`契约路径：` in `context.md`), any changed file under them — a pure deletion included — is also a hit ("contract surface"), and the review adds contract compatibility and irreversibility. A sibling script, [`scripts/gate-diff.sh`](scripts/gate-diff.sh), runs on the same base and flags weakened gates: deleted test files, new skip markers, net-deleted asserts.
 
 ## Why this patch doesn't auto-work (the honest caveat)
 
@@ -419,8 +421,9 @@ scripts/     # security-scan.sh (bash, both platforms via Git Bash)
 #              ctx-size.py + ctx-pointers.py (context.md length and dangling-pointer checks, run by the Overseer each round)
 #              sessions-md.py (session registry, run at every handoff)
 #              handoff-check.py (mechanical check of the Worker's handoff block, run before every handoff and again by the Overseer)
+#              gate-diff.sh (gate-weakening pre-check, bash, run by the Overseer each round next to security-scan.sh)
 #              k10-watch.py / k10-stop-gate.py / k10-subagent-report.py (optional: third-party reviews, K10)
-#              tests/ (bash test_dual_model_mode.sh ; test_k10.sh ; test_security_scan.sh ; test_ctx_pointers.sh ; test_sessions_md.sh)  — Linux only; not ported to Windows
+#              tests/ (bash test_dual_model_mode.sh ; test_k10.sh ; test_security_scan.sh ; test_gate_diff.sh ; test_labels.sh ; test_ctx_pointers.sh ; test_sessions_md.sh)  — Linux only; not ported to Windows
 docs/        # design records in docs/design/ (why the templates say what they say); workflow diagrams in diagrams.en.md / diagrams.md
 skills/      # allow-once — install into ~/.claude/skills/
 channel-starter/ # optional: starter kit for a dedicated letter-channel repository (see CROSS-MACHINE.md)

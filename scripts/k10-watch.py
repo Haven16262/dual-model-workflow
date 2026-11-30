@@ -26,6 +26,9 @@ WORKFLOW.md「工作模式与旋钮表」K9、K10 两行的机械部分。由 cr
      有新报告时发门铃（一个只放行 ListAgents / SendMessage 的 `claude -p`），通知全局者。
   5. 状态写进 `.workflow/k10-state.json`（本脚本独占），每一步之后都落盘，崩溃也不会重复召唤。
   日历和 K9 分开判定：K9 算不出（抛错）时，日历照常处理，退出码记为 2。
+  评判链键（k9 里的 scoring_deterministic / vis_final_relation / n_vis）和 scores.tsv 的可选列 local
+  只读不判：缺键、缺列、空值、非法值都不抛错（不能连累现有 K9 判据），只在汇总行里说明。
+  外部位置、第 2 天两条判据的触发理由里附噪声带（只展示，不改判据）；计分确定时不附。
 
 输出：每轮都打印「查了 N 个触发条件（…），触发 M 个」；不会输出「没有新东西」。
 退出码：0 正常；1 有第三者或门铃失败（已记日志）；2 输入不全，范围算不出（例如缺 k10.json）。
@@ -46,6 +49,8 @@ MODE_SCRIPT = Path(os.environ.get("K10_MODE_SCRIPT", SCRIPTS / "dual-model-mode.
 CLAUDE = os.environ.get("K10_CLAUDE", "claude")
 RO_TOOLS = "Read,Grep,Glob,WebSearch,WebFetch"
 MAX_ATTEMPTS = 2
+VIS_FINAL_RELATIONS = ("same", "split", "shifted", "unknown")  # 与 overseer.md K9 行的对照表逐字一致
+NOISE_K = 2  # 「在噪声内」= 差距 ≤ 2σ，沿用停滞判据的 2 倍标准误
 
 
 def today():
@@ -103,6 +108,110 @@ def count_threshold(k9, group_size):
     return abs_
 
 
+def judging_chain(k9):
+    """评判链键 → (scoring_deterministic, vis_final_relation, n_vis, 说明列表)。
+    缺键（旧项目）按未知处理；非法值也按未知处理并写进说明，不抛错。"""
+    notes = []
+    det = k9.get("scoring_deterministic")
+    if det is not None and not isinstance(det, bool):
+        notes.append(f"scoring_deterministic={det!r} 不是布尔，按未知处理")
+        det = None
+    rel = k9.get("vis_final_relation")
+    if rel is None:
+        rel = "unknown"
+    elif rel not in VIS_FINAL_RELATIONS:
+        notes.append(f"vis_final_relation={rel!r} 不在 {'/'.join(VIS_FINAL_RELATIONS)} 里，按 unknown 处理")
+        rel = "unknown"
+    n_vis = k9.get("n_vis")
+    if n_vis is not None and (isinstance(n_vis, bool) or not isinstance(n_vis, (int, float)) or n_vis <= 0):
+        notes.append(f"n_vis={n_vis!r} 不是正数，按未填处理")
+        n_vis = None
+    return det, rel, n_vis, notes
+
+
+def local_count(scores):
+    """scores.tsv 可选列 local：(有本地分的行数, 非数字的行数)。缺列、空值 = 无本地分；非数字也按无本地分算。"""
+    have = bad = 0
+    for r in scores or []:
+        v = (r.get("local") or "").strip()
+        if not v:
+            continue
+        try:
+            float(v)
+            have += 1
+        except ValueError:
+            bad += 1
+    return have, bad
+
+
+def rerun_sigma(scores):
+    """同一 pkg（去掉首尾空白后）的多行 = 同包重交（重复测量）。返回 (合并标准差, 组数)；没有重交时 (0.0, 0)。pkg 为空的行不算。"""
+    groups = {}
+    for r in scores:
+        pkg = (r.get("pkg") or "").strip()
+        if pkg:
+            groups.setdefault(pkg, []).append(float(r["score"]))
+    reps = [g for g in groups.values() if len(g) >= 2]
+    df = sum(len(g) - 1 for g in reps)
+    if not df:
+        return 0.0, 0
+    ss = sum((x - statistics.fmean(g)) ** 2 for g in reps for x in g)
+    return (ss / df) ** 0.5, len(reps)
+
+
+def noise_note(k9, scores, best, gap):
+    """噪声带说明，附在触发理由后（只展示，不改判据）。计分确定、或没有任何来源时返回空串。绝不抛错。"""
+    try:
+        det, _, n_vis, _ = judging_chain(k9)
+        if det is True:
+            return ""
+        srcs, texts = [], []
+        if n_vis is not None:
+            if 0 < best < 1:
+                s = (best * (1 - best) / n_vis) ** 0.5
+                srcs.append(s)
+                texts.append(f"抽样 σ={s:.3g}（n_vis={n_vis:g}，按通过率的二项分布）")
+            elif best in (0, 1):
+                texts.append(f"抽样噪声推不出（最好分 {best:g} 在端点上，二项分布给出 σ=0，不可信）")
+            else:
+                texts.append(f"抽样噪声推不出（最好分 {best:g} 不在 0–1，n_vis 只按通过率推）")
+        s, groups = rerun_sigma(scores)
+        if s > 0:
+            srcs.append(s)
+            texts.append(f"运行 σ={s:.3g}（同包重交 {groups} 组）")
+        if not texts:
+            return ""
+        if srcs and gap is not None:
+            sig = max(srcs)
+            texts.append(f"差距 {abs(gap):.3g} = {abs(gap) / sig:.1f}σ（取较大的 σ），"
+                         + (f"在 {NOISE_K}σ 内" if abs(gap) <= NOISE_K * sig else f"超出 {NOISE_K}σ"))
+        return "噪声带：" + "；".join(texts)
+    except Exception as e:  # 新加的展示不能让 K9 判定失败
+        return f"噪声带未算（{e!r}）"
+
+
+def paren(note):
+    return f"（{note}）" if note else ""
+
+
+def chain_summary(cfg, scores):
+    """汇总行里的评判链与本地分说明。只读不判，不抛错。"""
+    try:
+        parts = []
+        k9 = cfg.get("k9") or {}
+        if k9:
+            det, rel, n_vis, notes = judging_chain(k9)
+            det_s = {True: "是", False: "否", None: "未知"}[det]
+            parts.append(f"评判链：计分确定={det_s}，可见→终评={rel}" + (f"，n_vis={n_vis:g}" if n_vis is not None else ""))
+            parts += notes
+        if scores and any("local" in r for r in scores):
+            have, bad = local_count(scores)
+            parts.append(f"本地分 {have} 行" + (f"（{bad} 行非数字，按无本地分算）" if bad else ""))
+        return "；".join(parts)
+    except Exception as e:
+        return f"评判链说明未算（{e!r}）"
+
+
 def judge_calendar(cfg, state):
     """日历判定。和 K9 分开算：K9 出错不能连累日历（verifier 第十轮 D）。"""
     checked, triggers = [], []
@@ -141,10 +250,14 @@ def judge_k9(cfg, state, scores, board):
             med = statistics.median(low)
             above = sum(1 for v in low if v > best)
             if best < med:
-                why.append(f"最好分 {best:.2f} < 提交 ≤{k9['ext_k']} 次队伍的中位数 {med:.2f}（{len(low)} 队）")
+                why.append(f"最好分 {best:.2f} < 提交 ≤{k9['ext_k']} 次队伍的中位数 {med:.2f}（{len(low)} 队）"
+                           + paren(noise_note(k9, scores, best, med - best)))
             thr = count_threshold(k9, len(low))
             if thr is not None and above >= thr:
-                why.append(f"提交 ≤{k9['ext_k']} 次的队伍里有 {above} 队高于我们（阈值 {thr}）")
+                ups = sorted((v for v in low if v > best), reverse=True)
+                gap = ups[thr - 1] - best if 0 < thr <= len(ups) else None  # 阈值那一队比我们高多少
+                why.append(f"提交 ≤{k9['ext_k']} 次的队伍里有 {above} 队高于我们（阈值 {thr}）"
+                           + paren(noise_note(k9, scores, best, gap)))
         if why and not state["position_fired"]:
             triggers.append({"kind": "k9_position", "id": f"pos-{len(series)}", "roles": roles,
                              "reason": "外部位置：" + "；".join(why)})
@@ -154,7 +267,8 @@ def judge_k9(cfg, state, scores, board):
         line = cutline * (1 - k9["day2_cutline_pct"] / 100)
         if t >= date.fromisoformat(k9["day2_date"]) and not state["day2_fired"] and best < line:
             triggers.append({"kind": "k9_day2", "id": "day2", "roles": roles,
-                             "reason": f"第 2 天对截线：最好分 {best:.2f} < 截线 {cutline:.2f} × (1 − {k9['day2_cutline_pct']}%) = {line:.2f}"})
+                             "reason": f"第 2 天对截线：最好分 {best:.2f} < 截线 {cutline:.2f} × (1 − {k9['day2_cutline_pct']}%) = {line:.2f}"
+                                       + paren(noise_note(k9, scores, best, line - best))})
             state["day2_fired"] = True
     # ② 停滞：新包满 N 个才判。剩余名额只算今天之后的天数（今天的名额视为已用或正在用）。
     n = k9["N"]
@@ -261,11 +375,13 @@ def main():
     try:
         checked, triggers = judge_calendar(cfg, state)
         scores = board = None
+        summary = ""
         try:
             scores = read_tsv(wf / "scores.tsv")
             board = read_tsv(wf / "leaderboard.tsv")
             # 在副本上判，全部成功后再合并：否则先写进去的 position_fired / day2_fired
             # 会在后面的停滞判据抛错时被 finally 存下来，触发就永久丢了（verifier 第十一轮 J）。
+            summary = chain_summary(cfg, scores)
             k9_state = copy.deepcopy(state)
             c2, t2 = judge_k9(cfg, k9_state, scores, board)
             k9_state["last_k9_error"] = None
@@ -277,7 +393,8 @@ def main():
             state["last_k9_error"] = f"{datetime.now(timezone.utc):%Y-%m-%d %H:%M}Z {e}"
             code = 2
         log(f"{proj}: 模式={mode or '未选'}；查了 {len(checked)} 个触发条件（{', '.join(checked) or '无'}；"
-            f"分数 {0 if scores is None else len(scores)} 行，排行榜 {0 if board is None else len(board)} 行），"
+            f"分数 {0 if scores is None else len(scores)} 行，排行榜 {0 if board is None else len(board)} 行"
+            f"{'；' + summary if summary else ''}），"
             f"触发 {len(triggers)} 个，待办 {len(state['pending'])} 个")
         # 触发先入队并落盘，再调模型：中途崩溃也不会每轮重新召唤（verifier 第十轮 C）。
         for trig in triggers:

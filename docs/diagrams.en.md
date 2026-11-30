@@ -2,7 +2,7 @@
 
 > 中文版：[diagrams.md](diagrams.md)
 
-> This page holds diagrams only. The rules live in [`templates/WORKFLOW.md`](../templates/WORKFLOW.md); if a diagram disagrees with it, fix the diagram.
+> This page holds diagrams only. The rules live in [`templates/WORKFLOW.md`](../templates/WORKFLOW.md) (the part both roles share), [`templates/.workflow/overseer.md`](../templates/.workflow/overseer.md) (the overseer's handbook), and `as-overseer.md` / `as-worker.md` under [`templates/.claude/commands/`](../templates/.claude/commands/) (start-up and handoff steps); if a diagram disagrees with them, fix the diagram.
 > The diagrams deliberately state no file counts and no version numbers — numbers like that drift. For the list of files, see the "file roles" table in WORKFLOW.md.
 
 ## Overview: start here
@@ -102,7 +102,8 @@ flowchart LR
 
     subgraph EVERY["Every round (all modes)"]
         direction TB
-        S1["security-scan.sh<br/>scans base..HEAD and the work tree, zero tokens"]
+        S1["security-scan.sh<br/>scans base..HEAD and the work tree, zero tokens<br/>keywords + contract paths (contract surface)"]
+        S4["gate-diff.sh<br/>gate weakening: deleted tests, skip markers, net-deleted asserts"]
         S2["ctx-size.py · ctx-pointers.py<br/>length, dangling pointers"]
         S3["sessions-md.py --dry-run<br/>count of empty notes"]
     end
@@ -113,7 +114,7 @@ flowchart LR
     subgraph COMP["Automatic third-party triggers (competition mode, optional)"]
         direction TB
         WATCH["k10-watch.py<br/>cron watch: K9 criteria + calendar"]
-        TP["skeptic · proposer · reproducer<br/>independent claude -p sessions"]
+        TP["skeptic · proposer · scout · reproducer<br/>independent claude -p sessions"]
         REP[(".workflow/reports/<br/>report originals")]
     end
 
@@ -137,7 +138,7 @@ flowchart LR
     classDef third fill:#f3e8ff,stroke:#9333ea,color:#1f2328
     classDef user fill:#ffffff,stroke:#334155,color:#1f2328
     class O overseer
-    class S1,S2,S3,COND,CRITIC script
+    class S1,S2,S3,S4,COND,CRITIC script
     class WATCH,TP,GATE third
     class REP file
     style EVERY fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:4 4
@@ -165,12 +166,13 @@ sequenceDiagram
     participant K as critic subagent
 
     Note over W: Read WORKFLOW.md and context.md<br/>work through the task list in Current State
-    Note over W: Re-run the gates, record rc (when there are gates)
+    Note over W: Re-run the gates, record rc (when there are gates; with a gate list, every command on it not retired)
     W->>G: Commit this round's changes (when there are changes, commit only, never push)
     opt This round found something new or relied on an unverified premise
         W->>C: Step 1: append to backlog and unverified premises
     end
     W->>C: Step 2: append the handoff block (sha, key decision points, gate results, spec corrections)
+    Note over W: Run handoff-check.py, continue only on exit 0<br/>on exit 3, fill in what it lists and re-run
     Note over W: Register in sessions.md
     Note over W,O: The wake-up sentence is fixed, and run ListAgents first to look up the peer's name<br/>Worker to Overseer: written to context.md handoff block, please take over per /as-overseer<br/>Overseer to Worker: decisions written to context.md, please take over per /as-worker<br/>If it cannot be sent, fall back: the user types /as-overseer or /as-worker in the other terminal
     W-->>O: wake-up
@@ -178,7 +180,8 @@ sequenceDiagram
     Note over O: Read WORKFLOW.md and context.md<br/>run the length, dangling-pointer and sessions.md checks
     O->>S: Scan base..HEAD and the work tree
     S-->>O: rc: 0 no hit / 1 hit / 2 did not run
-    Note over O: Restate the latest handoff to the user, always including the scan rc
+    Note over O: Run gate-diff.sh with the same base (gate-weakening pre-check)
+    Note over O: Restate the latest handoff to the user, always including the scan and gate-diff rc
     O->>G: Check that the sha is a real commit and an ancestor of HEAD
     alt Files changed but no valid sha
         Note over O: Commit missing, not a commit, not an ancestor of HEAD<br/>or files claimed as changed are still uncommitted<br/>(registering and waking on a send-back follow from "register on every handoff")
@@ -188,7 +191,7 @@ sequenceDiagram
     else Valid sha, or "commit: none" with no changes confirmed
         Note over O: Check the key decision points and gate results<br/>for quality items no tool judges, read the output yourself<br/>never approve on the Worker's self-report
         opt rc=1, or rc=2 that can't be fixed, or 'security-relevant' non-empty, or first round
-            O->>K: Structured review of the named files (read-only)
+            O->>K: Structured review of pre-check hits + named files (read-only; contract surface adds two dimensions)
             K-->>O: Review report
         end
         alt Review passes, no gate regression

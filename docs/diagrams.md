@@ -2,7 +2,7 @@
 
 > English version: [diagrams.en.md](diagrams.en.md)
 
-> 这页只放图。规则以 [`templates/WORKFLOW.md`](../templates/WORKFLOW.md) 为准，图和它冲突时改图。
+> 这页只放图。规则以 [`templates/WORKFLOW.md`](../templates/WORKFLOW.md)（两个角色共用的部分）、[`templates/.workflow/overseer.md`](../templates/.workflow/overseer.md)（全局者手册）和 [`templates/.claude/commands/`](../templates/.claude/commands/) 下的 `as-overseer.md`、`as-worker.md`（开工与交接步骤）为准，图和它们冲突时改图。
 > 图里不写文件总数、不写版本号：这类数字会漂，文件清单看 WORKFLOW.md 的「文件分工」表。
 
 ## 概览：先看这张
@@ -102,7 +102,8 @@ flowchart LR
 
     subgraph EVERY["每轮必跑（所有模式）"]
         direction TB
-        S1["security-scan.sh<br/>扫 base..HEAD 和工作树，零 token"]
+        S1["security-scan.sh<br/>扫 base..HEAD 和工作树，零 token<br/>关键词 + 契约路径（契约面）"]
+        S4["gate-diff.sh<br/>闸门削弱：删测试、跳过标记、净删断言"]
         S2["ctx-size.py · ctx-pointers.py<br/>长度、悬空指针"]
         S3["sessions-md.py --dry-run<br/>空备注数"]
     end
@@ -113,7 +114,7 @@ flowchart LR
     subgraph COMP["第三者的自动触发（比赛模式，可选）"]
         direction TB
         WATCH["k10-watch.py<br/>cron 值班：K9 判据 + 日历"]
-        TP["质疑者 · 提出者 · 复现者<br/>独立的 claude -p 会话"]
+        TP["质疑者 · 提出者 · 侦察者 · 复现者<br/>独立的 claude -p 会话"]
         REP[(".workflow/reports/<br/>报告原文")]
     end
 
@@ -137,7 +138,7 @@ flowchart LR
     classDef third fill:#f3e8ff,stroke:#9333ea,color:#1f2328
     classDef user fill:#ffffff,stroke:#334155,color:#1f2328
     class O overseer
-    class S1,S2,S3,COND,CRITIC script
+    class S1,S2,S3,S4,COND,CRITIC script
     class WATCH,TP,GATE third
     class REP file
     style EVERY fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:4 4
@@ -165,12 +166,13 @@ sequenceDiagram
     participant K as critic 子代理
 
     Note over W: 读 WORKFLOW.md 与 context.md<br/>按「当前状态」里的任务清单执行
-    Note over W: 重跑闸门，记 rc（有闸门项时）
+    Note over W: 重跑闸门，记 rc（有闸门项时；有闸门清单时跑清单里全部未撤的）
     W->>G: 提交本轮改动（有改动时；只提交，不 push）
     opt 本轮有新发现或未核实的前提
         W->>C: 第一步：backlog、未验证的前提只追加
     end
     W->>C: 第二步：追加交接块（sha、关键决策点、闸门结果、spec 修正）
+    Note over W: 跑 handoff-check.py，退出 0 才往下<br/>退出 3 按它列的清单补齐后重跑
     Note over W: 登记 sessions.md
     Note over W,O: 叫醒句固定，发送前先 ListAgents 查对方名字<br/>工作者→全局者：已写入 context.md 交接块，请按 /as-overseer 流程接手<br/>全局者→工作者：决策已写入 context.md，请按 /as-worker 流程接手<br/>发不出去就回退：用户在另一个终端手敲 /as-overseer 或 /as-worker
     W-->>O: 叫醒
@@ -178,7 +180,8 @@ sequenceDiagram
     Note over O: 读 WORKFLOW.md 与 context.md<br/>跑长度、悬空指针、sessions.md 检查
     O->>S: 扫 base..HEAD 和工作树
     S-->>O: rc：0 未命中 / 1 命中 / 2 没跑成
-    Note over O: 向用户复述最新交接，预检 rc 无条件带上
+    Note over O: 同一 base 再跑 gate-diff.sh（闸门削弱预检）
+    Note over O: 向用户复述最新交接，预检与 gate-diff 的 rc 无条件带上
     O->>G: 核对 sha 是真实提交，且是 HEAD 的祖先
     alt 有文件改动却没有有效 sha
         Note over O: 提交缺失、不是提交、不是 HEAD 祖先<br/>或声称已改的文件仍未提交<br/>（退回时的登记与叫醒，按「每次交接都登记」推出）
@@ -188,7 +191,7 @@ sequenceDiagram
     else sha 有效，或写明「提交：无」且确认无改动
         Note over O: 核对关键决策点与闸门结果<br/>没有工具判定的质量项，自己读产出<br/>不凭工作者自报放行
         opt rc=1，或 rc=2 修不好，或「安全相关」非空，或项目首轮
-            O->>K: 对点名文件做结构化审查（只读）
+            O->>K: 对预检命中文件 + 点名文件做结构化审查（只读；契约面另审两维）
             K-->>O: 审查报告
         end
         alt 审查通过，闸门无回归

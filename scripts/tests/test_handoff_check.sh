@@ -19,7 +19,8 @@ nochk() { # name regex -- args...  : 输出里不许出现 regex（rc 不限）
   n=$((n+1)); out=$(cd "$PROJ" && python3 "$PY" "$@" 2>&1)
   if printf '%s' "$out" | grep -qE -- "$re"; then fail=$((fail+1)); echo "FAIL $name: 不该出现 $re"; printf '%s\n' "$out" | tail -4 | sed 's/^/    /'; fi
 }
-state() { printf '## 当前状态\n**阶段:** P\n**未验证的前提:** 无\n**backlog(未决项):** 无\n\n'; }
+FINAL='**最终评判：** 无外部评判：使用者 = 用户本人，当场用\n'
+state() { printf "## 当前状态\n**阶段:** P\n**未验证的前提:** 无\n**backlog(未决项):** 无\n$FINAL\n"; }
 mkproj() { # 建一个带提交的 git 项目，$PROJ 指向它；HEAD sha 放 $SHA
   PROJ=$(mktemp -d -p "$T"); (cd "$PROJ" && git init -q . && echo a > f.txt && git add f.txt && git commit -qm init) ; SHA=$(cd "$PROJ" && git rev-parse --short HEAD)
 }
@@ -116,11 +117,11 @@ chk h6-label-inside-comment-not-counted 3 'H6 .*没有「backlog」' -- --now "$
 { echo "# 项目"; printf '## 当前状态\n**阶段:** P\n等用户决定要不要接受 backlog 里的方案\nbacklog 里的方案见下\n未验证的前提另见历史\n\n'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
 chk h6-prose-mention-not-counted 3 'H6 .*没有「backlog」' -- --now "$NOW"
 # 条目行写成列表项、全角冒号、标签后带括号：都算
-{ echo "# 项目"; printf '## 当前状态\n<!-- 注释 -->\n**阶段:** P\n- 未验证的前提:无\n- backlog:无\n\n'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+{ echo "# 项目"; printf '## 当前状态\n<!-- 注释 -->\n**阶段:** P\n- 未验证的前提:无\n- backlog:无\n- 最终评判:无外部评判：使用者 = 用户本人，当场用\n\n'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
 chk h6-bullet-lines-pass 0 '发现 0 项' -- --now "$NOW"
-{ echo "# 项目"; printf '## 当前状态\n**未验证的前提：** 无\n**backlog(未决项)：** 无\n\n'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+{ echo "# 项目"; printf '## 当前状态\n**未验证的前提：** 无\n**backlog(未决项)：** 无\n**最终评判：** 见 `docs/outcome-chain.md`\n\n'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
 chk h6-fullwidth-colon-pass 0 '发现 0 项' -- --now "$NOW"
-{ echo "# 项目"; printf '## 当前状态\n<!-- 注释 -->\n'; printf '**未验证的前提:**\n- [ ] x\n**backlog(未决项):**\n- [ ] y\n\n'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+{ echo "# 项目"; printf '## 当前状态\n<!-- 注释 -->\n'; printf '**未验证的前提:**\n- [ ] x\n**backlog(未决项):**\n- [ ] y\n**最终评判:** _待开工确认_\n\n'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
 chk h6-template-filled-pass 0 '发现 0 项' -- --now "$NOW"
 
 # ---- H7 ----
@@ -138,7 +139,7 @@ chk h8-mode-line-in-block 3 'H8 交接块第 [0-9]+ 行以 workflow-mode' -- --n
 chk h8-near-miss-too 3 'H8' -- --now "$NOW"
 { echo "# 项目"; state; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; echo "模式：competition，见 workflow-mode 行"; } > "$PROJ/context.md"
 chk h8-prose-mention-ok 0 '发现 0 项' -- --now "$NOW"
-{ echo "# 项目"; printf '## 当前状态\nworkflow-mode: competition\n**未验证的前提:** 无\n**backlog(未决项):** 无\n\n'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+{ echo "# 项目"; printf "## 当前状态\nworkflow-mode: competition\n**未验证的前提:** 无\n**backlog(未决项):** 无\n$FINAL\n"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
 chk h8-real-mode-line-in-current-state-ok 0 '发现 0 项' -- --now "$NOW"
 
 # ---- 取最后一条工作者条目 ----
@@ -199,7 +200,7 @@ printf '# 项目\n%s## 本 Phase 历史\n\n## [2026-11-18 11:30] 工作者 → �
 echo wip >> "$PROJ/f.txt"
 chk b3-noncomplete-dirty-tree-no-h7 0 '发现 0 项' -- --now "$NOW"
 nochk b3-noncomplete-no-h7-line 'H7 有' -- --now "$NOW"
-chk b3-noncomplete-says-h7-skipped 0 '跳过 1 项（H7 工作树（非完成阶段块不查' -- --now "$NOW"
+chk b3-noncomplete-says-h7-skipped 0 '跳过 [0-9]+ 项（.*H7 工作树（非完成阶段块不查' -- --now "$NOW"
 { echo "# 项目"; state; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
 chk b3-complete-dirty-tree-still-h7 3 'H7 有 1 个文件未提交' -- --now "$NOW"
 (cd "$PROJ" && git checkout -q f.txt)
@@ -223,7 +224,7 @@ chk ap-h1-utc-suffix-real-future-caught 3 'H1 交接块时间.*UTC.*晚于现在
 { echo "# 项目"; state; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30 +08:00"; } > "$PROJ/context.md"
 chk ap-h1-offset-suffix-ok 0 '发现 0 项' -- --now "$NOW" --fresh 120
 { echo "# 项目"; state; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 19:00 CST"; } > "$PROJ/context.md"
-chk ap-h1-ambiguous-suffix-not-compared 0 '跳过 1 项（H1 与现在比较（标题时区后缀「CST」认不出' -- --now "$NOW" --fresh 120
+chk ap-h1-ambiguous-suffix-not-compared 0 '跳过 [0-9]+ 项（H1 与现在比较（标题时区后缀「CST」认不出' -- --now "$NOW" --fresh 120
 unset TZ
 
 
@@ -247,5 +248,295 @@ nochk a8-new-block-no-h0 '⚠ H0' -- --now "$NOW"
 # 围栏里像标题的行不算
 { echo "# 项目"; state; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; printf '```\n#### [2026-11-18 11:59] 示例\n```\n'; } > "$PROJ/context.md"
 chk a8-fenced-example-heading-ignored 0 '发现 0 项' -- --now "$NOW"
+
+
+# ======================= 2026-11 项目模式修订：H6「最终评判」、H9 闸门清单覆盖 =======================
+mkproj
+NOFINAL() { printf '## 当前状态\n**阶段:** P\n**未验证的前提:** 无\n**backlog(未决项):** 无\n%s\n' "${1:-}"; }
+# H6：缺「最终评判」→ 骨架候选期间只提示、不计入 rc（存量项目升级后工作者无权补写，不能卡死交接）
+{ echo "# 项目"; NOFINAL; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h6-final-missing-rc-unaffected 0 'ℹ H6 .*没有「最终评判」这一行（只提示，不计入退出码）：工作者照常交接，在『未解决的疑虑』里写明，由全局者补' -- --now "$NOW"
+chk p-h6-final-missing-summary 0 '发现 0 项；提示 1 项（不计入退出码）' -- --now "$NOW"
+nochk p-h6-final-missing-not-a-finding '⚠ H6' -- --now "$NOW"
+# 缺「最终评判」不掩盖别的发现：另缺 backlog 时仍是 3
+{ echo "# 项目"; printf '## 当前状态\n**未验证的前提:** 无\n\n'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h6-final-missing-plus-backlog 3 '⚠ H6 .*没有「backlog」' -- --now "$NOW"
+# 只在注释里 / 正文顺口提到：不算（照样印提示）
+{ echo "# 项目"; NOFINAL '<!-- **最终评判：** 示例 -->
+最终评判还没定'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h6-final-in-comment-or-prose-not-counted 0 'ℹ H6 .*没有「最终评判」' -- --now "$NOW"
+# 模板预置值「_待开工确认_」通过（否则工作者交接被卡死而无权补写）
+{ echo "# 项目"; NOFINAL '**最终评判：** _待开工确认_'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h6-final-preset-passes 0 '发现 0 项' -- --now "$NOW"
+# 模板 context.md 原样的「当前状态」带着预置行：H6 不报「最终评判」（另两行照旧报）
+{ echo "# 项目"; tpl_state; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+nochk p-h6-template-has-final-preset 'H6 「## 当前状态」里没有「最终评判」' -- --now "$NOW"
+chk p-h6-template-still-reports-others 3 'H6 .*没有「backlog」' -- --now "$NOW"
+# 两种取值都通过
+for v in '见 `docs/outcome-chain.md`' '见 `docs/outcome-chain.md`；读回：线上响应头里的 CSP' '无外部评判：使用者 = 用户本人，当场用'; do
+  { echo "# 项目"; NOFINAL "**最终评判：** $v"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+  chk "p-h6-final-value-ok[$v]" 0 '发现 0 项' -- --now "$NOW"
+done
+
+# H9：没有闸门清单 → 跳过并说明
+{ echo "# 项目"; state; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h9-no-list-skipped 0 '跳过 .*H9 闸门清单覆盖（「当前状态」里没有「闸门清单」这一行' -- --now "$NOW"
+GL='**闸门清单：**
+- `bash t.sh`（可重跑）—— 立于 Phase 1
+- `npm run lint`（可重跑）—— 立于 Phase 2
+- ❌ 已撤：`python3 old.py` —— 被 t.sh 覆盖，Phase 2 全局者批准'
+# 清单里两条未撤，闸门结果只跑了一条 → 3，列出漏的那条；撤掉的不算
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+$GL"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h9-missing-cmd 3 'H9 「闸门结果」没覆盖「闸门清单」里未撤的命令：`npm run lint`' -- --now "$NOW"
+nochk p-h9-retired-not-required 'H9 .*old\.py' -- --now "$NOW"
+nochk p-h9-present-cmd-not-listed 'H9 .*`bash t\.sh`' -- --now "$NOW"
+# 两条都跑了 → 通过
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+$GL"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30" | sed 's/^- 单测（可重跑）.*$/&\
+- lint（可重跑）：`npm run lint` —— rc=0；本轮通过；上一轮通过/'; } > "$PROJ/context.md"
+chk p-h9-all-covered 0 '查了 .*H9 闸门清单覆盖.*发现 0 项' -- --now "$NOW"
+# 闸门结果写「无」而清单非空 → 3
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+$GL"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30" | sed '/单测/d; s/^\*\*闸门结果：\*\*$/**闸门结果：** 无/'; } > "$PROJ/context.md"
+chk p-h9-gate-none-but-list 3 'H9 .*`bash t\.sh`、`npm run lint`' -- --now "$NOW"
+# 命令只出现在交接块别处（不在闸门结果里）→ 仍算没覆盖
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+$GL"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30" | sed 's/^- 未解决的疑虑：无$/- 未解决的疑虑：`npm run lint` 没跑/'; } > "$PROJ/context.md"
+chk p-h9-cmd-elsewhere-not-counted 3 'H9 .*`npm run lint`' -- --now "$NOW"
+# 清单写成指针，溢出到 docs/gates.md
+mkdir -p "$PROJ/docs"; printf '# 闸门清单\n- `bash t.sh`（可重跑）\n- `make e2e`（不可重跑）\n' > "$PROJ/docs/gates.md"
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+**闸门清单：** 见 \`docs/gates.md\`"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+(cd "$PROJ" && git add docs/gates.md && git commit -qm gates); SHA=$(cd "$PROJ" && git rev-parse --short HEAD)
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+**闸门清单：** 见 \`docs/gates.md\`"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h9-overflow-file 3 'H9 .*`make e2e`' -- --now "$NOW"
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+**闸门清单：** 见 \`docs/nope.md\`"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h9-overflow-missing-file 3 'H9 「闸门清单」指向 `docs/nope.md`，这个文件不存在' -- --now "$NOW"
+# 闸门清单「无」→ 通过
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+**闸门清单：** 无"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h9-list-none 0 '发现 0 项' -- --now "$NOW"
+# 非完成阶段块不查 H9
+printf '# 项目\n%s\n%s\n## 本 Phase 历史\n\n## [2026-11-18 11:30] 工作者 → 全局者\n**问题：** a\n**已尝试：** b\n**需要决策：** c\n' "$(state)" "$GL" > "$PROJ/context.md"
+chk p-h9-noncomplete-skipped 0 '跳过 .*H9 闸门清单覆盖（非完成阶段块不查）' -- --now "$NOW"
+# HTML 注释里的「闸门清单」不算
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")"'
+<!-- **闸门清单：**
+- `make all` -->'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h9-list-in-html-comment-skipped 0 '跳过 .*H9 闸门清单覆盖（「当前状态」里没有' -- --now "$NOW"
+
+# ---- 围栏屏蔽、指针判定、清单边界、缺反引号、截断、覆盖判定 ----
+# 代码围栏里的「闸门清单」不算（示例不能冒充清单）
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")"'
+```
+**闸门清单：**
+- `make all`
+```'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h9-list-in-fence-skipped 0 '跳过 .*H9 闸门清单覆盖（「当前状态」里没有' -- --now "$NOW"
+# H6 同样屏蔽围栏：backlog 只出现在围栏示例里 → 报
+{ echo "# 项目"; printf '## 当前状态\n**未验证的前提:** 无\n%b```\n**backlog(未决项):** 无\n```\n\n' "$FINAL"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h6-label-in-fence-not-counted 3 'H6 .*没有「backlog」' -- --now "$NOW"
+# 溢出文件里的围栏和注释不算清单项
+printf '# 闸门清单\n- `bash t.sh`（可重跑）\n<!-- - `make old` -->\n```\n- `make example`\n```\n' > "$PROJ/docs/gates.md"
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+**闸门清单：** 见 \`docs/gates.md\`"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h9-overflow-masks-fence-and-comment 0 '查了 .*H9 闸门清单覆盖.*发现 0 项' -- --now "$NOW" --no-git
+# 同一行有别的说明、里面带 .md 路径：不是指针，照常读下面的列表
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+**闸门清单：**（规则见 \`.workflow/outcome.md\`）
+- \`bash t.sh\`（可重跑）—— 立于 Phase 1"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h9-md-in-note-not-pointer 0 '查了 .*H9 闸门清单覆盖.*发现 0 项' -- --now "$NOW" --no-git
+# 清单读到下一个常驻标签行为止：列表式的「- **最终评判：** 见 `docs/outcome-chain.md`」不是清单项
+{ echo "# 项目"; printf '## 当前状态\n**未验证的前提:** 无\n**backlog(未决项):** 无\n**闸门清单：**\n- `bash t.sh`（可重跑）—— 立于 Phase 1\n- **最终评判：** 见 `docs/outcome-chain.md`\n\n'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h9-list-stops-at-resident-label 0 '查了 .*H9 闸门清单覆盖.*发现 0 项' -- --now "$NOW" --no-git
+# 清单项缺反引号命令 → 报出来，但只提示、不计入 rc（全局者写的清单，工作者改不了）
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+**闸门清单：**
+- \`bash t.sh\`（可重跑）
+- pytest（可重跑）—— 立于 Phase 2"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk p-h9-item-without-backticks-reported 0 'ℹ H9 「闸门清单」里有项没有反引号包住的命令，核对不了（只提示，不计入退出码）：- pytest' -- --now "$NOW" --no-git
+# 交接块标签写成「- **spec 修正：**」时，「闸门结果」照样在那里截断：写在「未解决的疑虑」里的命令不算覆盖
+GL2='**闸门清单：**
+- `bash t.sh`（可重跑）
+- `npm run lint`（可重跑）'
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+$GL2"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30" | sed 's/^\*\*spec 修正：\*\*/- **spec 修正：**/; s/^\*\*关键决策点：\*\*/- **关键决策点：**/; s/^- 未解决的疑虑：无$/- 未解决的疑虑：`npm run lint` 的结果待补/'; } > "$PROJ/context.md"
+chk p-h9-gate-truncates-at-bullet-label 3 'H9 .*没覆盖.*`npm run lint`' -- --now "$NOW" --no-git
+# 子串不算覆盖：清单是 `npm run lint`，闸门结果只有 `npm run lint -- src/a.js`
+gate_with() { full_block "$SHA" "2026-11-18 11:30" | awk -v add="$1" '{print} /^- 单测（可重跑）/{print add}'; }
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+$GL2"; echo "## 本 Phase 历史"; echo; gate_with '- lint：`npm run lint -- src/a.js` —— rc=0'; } > "$PROJ/context.md"
+chk p-h9-substring-not-covered 3 'H9 .*没覆盖.*`npm run lint`' -- --now "$NOW" --no-git
+# 「未跑」说法里出现的命令不算覆盖
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+$GL2"; echo "## 本 Phase 历史"; echo; gate_with '- `npm run lint` 未跑，只跑了单测 rc=0'; } > "$PROJ/context.md"
+chk p-h9-not-run-mention-not-covered 3 'H9 .*没覆盖.*`npm run lint`' -- --now "$NOW" --no-git
+# 原始输出里作为一行命令的开头出现（其后是 shell 记号）→ 覆盖；结果里有「skipped」不影响
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+$GL2"; echo "## 本 Phase 历史"; echo; gate_with '```
+$ npm run lint 2>&1 | tail -1; echo rc=$?
+rc=0
+```'; } > "$PROJ/context.md"
+chk p-h9-command-line-start-covered 0 '查了 .*H9 闸门清单覆盖.*发现 0 项' -- --now "$NOW" --no-git
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+$GL2"; echo "## 本 Phase 历史"; echo; gate_with '- lint：`npm run lint` —— rc=0；12 passed, 3 skipped'; } > "$PROJ/context.md"
+chk p-h9-skipped-count-still-covered 0 '查了 .*H9 闸门清单覆盖.*发现 0 项' -- --now "$NOW" --no-git
+
+# ---- 清单边界与跳过：只认真正的常驻标签行结束清单；只有项首 ❌ 才跳过 ----
+st9() { { echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+$1"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"; }
+st9 '**闸门清单：**
+- `bash t.sh`（可重跑）
+- **lint：** `npm run lint`（可重跑）'
+chk p-h9-bold-item-does-not-end-list 3 'H9 .*没覆盖.*`npm run lint`' -- --now "$NOW" --no-git
+st9 '**闸门清单：**
+- `bash t.sh`（可重跑）
+- 工作模式检查：`npm run lint`（可重跑）'
+chk p-h9-label-prefix-item-does-not-end-list 3 'H9 .*没覆盖.*`npm run lint`' -- --now "$NOW" --no-git
+st9 '**闸门清单：**
+- `bash t.sh`（可重跑）
+- 阶段：P'
+chk p-h9-list-resident-item-ends-list 0 '发现 0 项' -- --now "$NOW" --no-git
+nochk p-h9-list-resident-item-not-a-gate '没有反引号包住的命令' -- --now "$NOW" --no-git
+st9 '**闸门清单：**
+- `bash t.sh`（可重跑）
+- `npm run lint`（测已撤订单）—— 立于 Phase 2'
+chk p-h9-retired-word-in-body-not-retired 3 'H9 .*没覆盖.*`npm run lint`' -- --now "$NOW" --no-git
+st9 '**闸门清单：**
+- `bash t.sh`（可重跑）
+- **❌ 已撤：** `python3 old.py` —— 被 t.sh 覆盖'
+chk p-h9-bold-retired-skipped 0 '发现 0 项' -- --now "$NOW" --no-git
+# ---- 指针与读不到清单项 ----
+printf '# 闸门清单\n- `bash t.sh`（可重跑）\n- `make e2e`（不可重跑）\n- 注：都在根目录运行\n- 规则见 `.workflow/outcome.md`\n' > "$PROJ/docs/gates.md"
+st9 '**闸门清单：** 见 `docs/gates.md`（共 2 条）'
+chk p-h9-pointer-with-note-still-pointer 3 'H9 .*没覆盖.*`make e2e`' -- --now "$NOW" --no-git
+nochk p-h9-overflow-ignores-notes-and-doc-refs '没有反引号|outcome\.md`' -- --now "$NOW" --no-git
+st9 '**闸门清单：** 待定'
+chk p-h9-no-pointer-no-items-noted 0 'ℹ H9 「闸门清单」这一行既不是溢出指针.*下面也读不到任何清单项（只提示，不计入退出码）' -- --now "$NOW" --no-git
+st9 '**闸门清单：** `markdownlint README.md`'
+nochk p-h9-inline-md-command-not-pointer '这个文件不存在' -- --now "$NOW" --no-git
+chk p-h9-inline-md-command-noted 0 'ℹ H9 「闸门清单」这一行既不是溢出指针' -- --now "$NOW" --no-git
+
+# ---- 「闸门结果」截断：跳过围栏；认编号列表写法 ----
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+$GL2"; echo "## 本 Phase 历史"; echo; gate_with '```
+**完成情况：** 这是被测脚本的输出，不是交接块的标签
+```
+- lint：`npm run lint` —— rc=0'; } > "$PROJ/context.md"
+chk p-gate-truncation-skips-fence 0 '查了 .*H9 闸门清单覆盖.*发现 0 项' -- --now "$NOW" --no-git
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+$GL2"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30" | sed 's/^\*\*spec 修正：\*\*/2. **spec 修正：**/; s/^\*\*关键决策点：\*\*/3. **关键决策点：**/; s/^- 未解决的疑虑：无$/- 未解决的疑虑：`npm run lint` 的结果待补/'; } > "$PROJ/context.md"
+chk p-gate-truncates-at-numbered-label 3 'H9 .*没覆盖.*`npm run lint`' -- --now "$NOW" --no-git
+# ---- 「未跑」只看命令之后；命令本身含 not run 不影响 ----
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+**闸门清单：**
+- \`bash t.sh\`（可重跑）
+- \`pytest -k \"not run_slow\"\`（可重跑）"; echo "## 本 Phase 历史"; echo; gate_with '- 快测：`pytest -k "not run_slow"` —— rc=0'; } > "$PROJ/context.md"
+chk p-cmd-containing-not-run-covered 0 '查了 .*H9 闸门清单覆盖.*发现 0 项' -- --now "$NOW" --no-git
+# ---- 无反引号写法：命令后跟 —、#、全角空格加说明也算覆盖 ----
+for v in '- npm run lint —— rc=0' '$ npm run lint # 全量' '- npm run lint　全量，rc=0'; do
+  { echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+$GL2"; echo "## 本 Phase 历史"; echo; gate_with "$v"; } > "$PROJ/context.md"
+  chk "p-bare-cmd-with-note-covered[$v]" 0 '查了 .*H9 闸门清单覆盖.*发现 0 项' -- --now "$NOW" --no-git
+done
+
+# 「未跑」写在命令之前（「未跑：`cmd`」）同样不算覆盖：判「未跑」时先去掉该行所有反引号片段，再在剩余文字里找，不分前后
+{ echo "# 项目"; NOFINAL "$(printf '%b' "$FINAL")
+$GL2"; echo "## 本 Phase 历史"; echo; gate_with '- 未跑：`npm run lint`（环境缺 node）'; } > "$PROJ/context.md"
+chk p-not-run-before-cmd-not-covered 3 'H9 .*没覆盖.*`npm run lint`' -- --now "$NOW" --no-git
+
+# ======================= 2026-11 总复盘修补 S6：H6「最终评判」取值的三条提示（只提示，不计入退出码） =======================
+mkproj
+# MODE 为空 = 不写模式行
+fin() { # $1=最终评判取值  $2=模式（可空）
+  { echo "# 项目"; NOFINAL "**最终评判：** $1"; [ -n "${2:-}" ] && printf '### 工作模式\nworkflow-mode: %s\n\n' "$2"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+}
+# ① 预置值未改：命中 / 不命中
+fin '_待开工确认_' competition
+chk s6-preset-hint 0 'ℹ H6 「最终评判」还是模板预置值「_待开工确认_」（只提示，不计入退出码）' -- --now "$NOW"
+chk s6-preset-hint-count 0 '发现 0 项；提示 1 项（不计入退出码）' -- --now "$NOW"
+nochk s6-preset-skips-mode-and-file 'H6 「最终评判」的取值开头|H6 「最终评判」指向' -- --now "$NOW"
+fin '无外部评判：使用者 = 用户本人，当场用' project
+nochk s6-changed-no-preset-hint '预置值' -- --now "$NOW"
+chk s6-project-none-clean 0 '发现 0 项$' -- --now "$NOW"
+# ② 前缀与模式不符：每个模式各一对命中 / 不命中；没有模式行、模式行多于一行、值不认得都不查
+# 下面建了未跟踪的 docs/，带 --no-git（不让 H7 掺进来）
+mkdir -p "$PROJ/docs"; for f in outcome-chain external-baseline research-claim; do echo x > "$PROJ/docs/$f.md"; done
+fin '见 `docs/outcome-chain.md`；读回：终评榜' competition
+chk s6-mode-competition-mismatch 0 'ℹ H6 「最终评判」的取值开头和模式 competition 对不上（只提示，不计入退出码）：应以「见 `docs/external-baseline.md`」开头' -- --now "$NOW" --no-git
+fin '见 `docs/external-baseline.md`；读回：终评榜' competition
+nochk s6-mode-competition-ok '对不上' -- --now "$NOW" --no-git
+fin '无外部评判：使用者 = 用户本人，当场用' research
+chk s6-mode-research-mismatch 0 'ℹ H6 「最终评判」的取值开头和模式 research 对不上.*应以「见 `docs/research-claim.md`」开头' -- --now "$NOW" --no-git
+fin '见 `docs/research-claim.md`；预留：锁定测试切分；已动用 0/1 次' research
+nochk s6-mode-research-ok '对不上' -- --now "$NOW" --no-git
+fin '见 `docs/external-baseline.md`；读回：终评榜' project
+chk s6-mode-project-mismatch 0 'ℹ H6 .*模式 project 对不上.*应以「见 `docs/outcome-chain.md`」或「无外部评判」开头' -- --now "$NOW" --no-git
+fin '见 `docs/outcome-chain.md`；读回：线上响应头里的 CSP' project
+nochk s6-mode-project-ok '对不上' -- --now "$NOW" --no-git
+fin '见 `docs/outcome-chain.md`；读回：终评榜' ''
+nochk s6-no-mode-line-not-checked '对不上' -- --now "$NOW" --no-git
+chk s6-no-mode-line-skip-said 0 '跳过 .*H6「最终评判」开头与模式对照（模式行没有）' -- --now "$NOW" --no-git
+{ echo "# 项目"; NOFINAL '**最终评判：** 见 `docs/outcome-chain.md`'; printf 'workflow-mode: competition\nworkflow-mode: research\n\n'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+nochk s6-two-mode-lines-not-checked '对不上' -- --now "$NOW" --no-git
+chk s6-two-mode-lines-skip-said 0 '跳过 .*H6「最终评判」开头与模式对照（模式行有 2 行）' -- --now "$NOW" --no-git
+fin '见 `docs/outcome-chain.md`' hackathon
+nochk s6-unknown-mode-not-checked '对不上' -- --now "$NOW" --no-git
+chk s6-unknown-mode-skip-said 0 '跳过 .*H6「最终评判」开头与模式对照（模式行的值不认得）' -- --now "$NOW" --no-git
+fin '见 `docs/outcome-chain.md`' project
+nochk s6-known-mode-no-skip 'H6「最终评判」开头与模式对照' -- --now "$NOW" --no-git
+# ③ 指向的 docs 文件不存在：命中 / 不命中（文件相对 context.md 所在目录）
+rm "$PROJ/docs/research-claim.md"
+fin '见 `docs/research-claim.md`；预留：锁定测试切分；已动用 0/1 次' research
+chk s6-file-missing 0 'ℹ H6 「最终评判」指向的 docs/research-claim.md 不存在（只提示，不计入退出码）' -- --now "$NOW" --no-git
+chk s6-file-missing-count 0 '发现 0 项；提示 1 项（不计入退出码）' -- --now "$NOW" --no-git
+echo x > "$PROJ/docs/research-claim.md"
+nochk s6-file-present '不存在' -- --now "$NOW" --no-git
+SUB=$(mktemp -d -p "$T"); cp "$PROJ/context.md" "$SUB/"; rm "$PROJ/docs/research-claim.md"
+chk s6-file-relative-to-context-dir 0 'H6 「最终评判」指向的 docs/research-claim.md 不存在' -- "$SUB/context.md" --now "$NOW" --no-git
+# 三条都不进退出码：前缀不符 + 文件不存在 同时出现，rc 仍是 0、发现 0 项
+fin '见 `docs/research-claim.md`；读回：终评榜' competition
+chk s6-two-hints-rc0 0 '发现 0 项；提示 2 项（不计入退出码）' -- --now "$NOW" --no-git
+# 提示不掩盖真正的发现：另缺 backlog 时仍是 3
+{ echo "# 项目"; printf '## 当前状态\n**未验证的前提:** 无\n**最终评判：** _待开工确认_\n\n'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk s6-hint-plus-finding 3 '⚠ H6 .*没有「backlog」' -- --now "$NOW" --no-git
+
+# ======================= S 返工 D1：「跨 Phase 关键约定」的「契约路径：」预置值未改（只提示，不计入退出码） =======================
+mkproj
+kp() { # $1=「跨 Phase 关键约定」节的正文
+  { echo "# 项目"; state; printf '## 跨 Phase 关键约定\n\n%s\n\n' "$1"; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+}
+kp '- 契约路径：无（_待开工确认_：开工确认时全局者改写，见 .workflow/outcome.md「契约路径」）'
+chk d1-contract-preset-hint 0 'ℹ H6 「跨 Phase 关键约定」的「契约路径：」还是模板预置值（含「待开工确认」，只提示，不计入退出码）' -- --now "$NOW"
+chk d1-contract-preset-count 0 '发现 0 项；提示 1 项（不计入退出码）' -- --now "$NOW"
+kp '- 契约路径：`api/` `db/migrations/`（公开 API 与 schema）'
+nochk d1-contract-glob-no-hint '契约路径：」还是模板预置值' -- --now "$NOW"
+kp '- 契约路径：无（纯本地工具，没有别人依赖的面）'
+nochk d1-contract-none-no-hint '契约路径：」还是模板预置值' -- --now "$NOW"
+kp '<!-- - 契约路径：无（_待开工确认_） -->
+- 契约路径：`api/`'
+nochk d1-contract-preset-in-comment-not-counted '契约路径：」还是模板预置值' -- --now "$NOW"
+kp '- 测试路径：`tests/`（契约路径还待开工确认）'
+nochk d1-contract-prose-mention-not-counted '契约路径：」还是模板预置值' -- --now "$NOW"
+{ echo "# 项目"; state; echo "## 本 Phase 历史"; echo; echo "- 契约路径：无（_待开工确认_）"; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+nochk d1-contract-outside-section-not-counted '契约路径：」还是模板预置值' -- --now "$NOW"
+# 模板 context.md 原样：两处预置都提示（最终评判 + 契约路径），rc 照旧由别的项决定
+{ cat "$HERE/../../templates/context.md" | sed -n '/^## 当前状态/,$p' | sed '/^## 本 Phase 历史/,$d'; echo "## 本 Phase 历史"; echo; full_block "$SHA" "2026-11-18 11:30"; } > "$PROJ/context.md"
+chk d1-template-both-presets-hinted 3 'ℹ H6 「跨 Phase 关键约定」的「契约路径：」还是模板预置值' -- --now "$NOW"
+chk d1-template-final-preset-hinted 3 'ℹ H6 「最终评判」还是模板预置值' -- --now "$NOW"
+
+# ======================= S 返工 D4：② 前缀「见」与反引号之间的空白可有可无，反引号仍必填 =======================
+mkproj; mkdir -p "$PROJ/docs"; for f in outcome-chain external-baseline research-claim; do echo x > "$PROJ/docs/$f.md"; done
+fin '见`docs/external-baseline.md`；读回：终评榜' competition
+nochk d4-no-space-ok '对不上' -- --now "$NOW" --no-git
+fin '见　`docs/research-claim.md`；预留：锁定测试切分；已动用 0/1 次' research
+nochk d4-fullwidth-space-ok '对不上' -- --now "$NOW" --no-git
+fin '见docs/external-baseline.md；读回：终评榜' competition
+chk d4-backtick-required 0 'ℹ H6 「最终评判」的取值开头和模式 competition 对不上' -- --now "$NOW" --no-git
+fin '见`docs/outcome-chain.md`；读回：终评榜' competition
+chk d4-no-space-still-checks-mode 0 'ℹ H6 「最终评判」的取值开头和模式 competition 对不上' -- --now "$NOW" --no-git
 
 if [ "$fail" = 0 ]; then echo "checked $n cases: all passed"; else echo "checked $n cases: $fail failed"; exit 1; fi

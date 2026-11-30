@@ -1,7 +1,7 @@
 ---
 description: 切换到工作者角色 — 读 WORKFLOW.md 与 context.md 后开始按全局者决策执行
 ---
-<!-- dmw-template: .claude/commands/as-worker.md r12 sha=edf2b167e8d2 -->
+<!-- dmw-template: .claude/commands/as-worker.md r13 sha=7443b354e28e -->
 
 # /as-worker — 接手工作者角色
 
@@ -45,12 +45,12 @@ description: 切换到工作者角色 — 读 WORKFLOW.md 与 context.md 后开�
    「完成情况」开头写 `` 提交：`<sha>`； ``（`git rev-parse --short HEAD` 取；有回归时紧接着写明，见 WORKFLOW.md「闸门结果」的规则）；本轮没有文件改动时写「提交：无（<原因>）」。
    没提交就交接会被全局者退回：「放行到 `<sha>`」只能指向真实提交，下一轮安全预检的 base 从那里取。
    **不覆盖「当前状态」**：只许往 `backlog`、`未验证的前提` 末尾追加。写完先在项目根目录跑
-   `python3 ~/.claude/scripts/handoff-check.py --fresh 120`（只读；机械核对提交行与 sha、交接块三个标签与四个关键词、闸门里的 `rc=`、「当前状态」两行、工作树有无未提交改动、时间戳、交接块里有无行首 `workflow-mode:`、这一轮有没有写出格式正确的新块；
+   `python3 ~/.claude/scripts/handoff-check.py --fresh 120`（只读；机械核对提交行与 sha、交接块三个标签与四个关键词、闸门里的 `rc=`、「当前状态」三行、工作树有无未提交改动、时间戳、交接块里有无行首 `workflow-mode:`、这一轮有没有写出格式正确的新块；
    它查了哪些写在输出最后一行）。退出 0 才往下；退出 3 就按它逐条列出的补齐、重跑；退出 1 或 2 照实告诉用户，不要当作通过；
    脚本不存在（`No such file`）时，在交接块末尾补一行 `**handoff-check：** 脚本不存在`，不阻塞交接。
    然后按 WORKFLOW.md「切换触发条件」触发步骤 2 说切换话术，然后停下
 5. 遇到 WORKFLOW.md「切换触发条件」里的其余任一条（以那里的列表为准，这里不抄），按「工作者 → 全局者」格式写入（含「spec 修正」；时间戳同样先跑 `date`），然后跑 `python3 ~/.claude/scripts/handoff-check.py --fresh 120`
-   （这种块没有「完成情况」，它按「问题 / 已尝试 / 需要决策」三个标签查，并查时间戳、「当前状态」两行、有无行首 `workflow-mode:`；
+   （这种块没有「完成情况」，它按「问题 / 已尝试 / 需要决策」三个标签查，并查时间戳、「当前状态」三行、有无行首 `workflow-mode:`；
    **不查提交与工作树**——切换时常有未提交的半成品）。退出 0 才停下；退出 3 按它列的补齐、重跑；脚本不存在时在块末补一行 `**handoff-check：** 脚本不存在`。然后停下
    第 3 条已在第 4 步按完成阶段格式写过，不再另写这一块
 

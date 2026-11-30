@@ -1,7 +1,7 @@
 ---
 description: 切换到全局者角色 —— 读 context.md 里工作者的最新交接并复审,做架构与安全决策。用户在全局者终端手打 /as-overseer,或收到工作者发来的「已写入 context.md」跨会话通知时使用。
 ---
-<!-- dmw-template: .claude/commands/as-overseer.md r21 sha=d9f146f363ee -->
+<!-- dmw-template: .claude/commands/as-overseer.md r23 sha=c49680229c9a -->
 
 # /as-overseer — 接手全局者角色
 
@@ -41,6 +41,7 @@ description: 切换到全局者角色 —— 读 context.md 里工作者的最�
      首个提交自身的改动不在 diff 里，这一轮另把它当作「安全相关非空」处理。**不要不带参数跑**：那只扫未提交改动，工作者已提交的代码一行都扫不到。
      退出码按脚本定义：0 = 未命中；1 = 命中，本轮必须做第 4/5 步的结构化安全审查；
      2 = 没跑成（不在 git 工作树里、还没有提交、`<base>` 不是一个 commit、参数多于 1 个）—— **2 不是未命中**
+   - 顺带闸门削弱预检 `bash ~/.claude/scripts/gate-diff.sh <base>`（同一个 `<base>`，0/1/2 同上；1 = 只读命中块判断是不是削弱，见 `.workflow/outcome.md`「闸门削弱预检」）
    - 顺带跑下面几条，结果在第 3 步复述：
      `grep -E '^workflow-mode:' context.md`（模式行）、`echo "$CLAUDE_EFFORT"`（本回合**实际**生效的 effort，
      CC 提供给 Bash 的变量；不要读 settings，settings 里写的值实测可能不生效）、
@@ -53,11 +54,11 @@ description: 切换到全局者角色 —— 读 context.md 里工作者的最�
      （`.seen` 不存在时，所有失败记录都算没看过）
      会话注册表：`[ -f ~/.claude/scripts/sessions-md.py ] || echo "sessions-md.py 不存在"; [ -f sessions.md ] || echo "sessions.md 未生成"; out=$(python3 ~/.claude/scripts/sessions-md.py . --dry-run 2>&1 >/dev/null); echo "sessions-md rc=$?"; printf '%s\n' "$out" | grep -o '为空的角色会话 [0-9]* 行' || printf '%s\n' "$out" | tail -2`
      （在项目根目录跑。`--dry-run` 只读：不加锁、不写文件；表丢掉，只留 stderr 里的摘要。N =「已结束但『做了什么』为空的全局者 / 工作者会话」行数，是趋势数字，不是告警；存量项目的 N 是基线）
-3. **复述确认**（发给用户，1-2 句），**行数、模式、effort、安全预检退出码、sessions.md 空备注数无条件带上**：
-   > 我是全局者。最新交接：[摘要]（context NNN 行 / NNNNN 字符 / history NNNN 行；模式 competition；effort high；预检 rc=0，base a1b2c3d；sessions.md 空备注 36 行）
+3. **复述确认**（发给用户，1-2 句），**行数、模式、effort、安全预检与 gate-diff 退出码、sessions.md 空备注数无条件带上**：
+   > 我是全局者。最新交接：[摘要]（context NNN 行 / NNNNN 字符 / history NNNN 行；模式 competition；effort high；预检 rc=0，gate-diff rc=0，base a1b2c3d；sessions.md 空备注 36 行）
 
    base 用的是首个提交时写「预检 rc=0，base 首个提交」。退出码 1 时追加：
-   > （安全预检命中 N 处 ⚠️ —— 本轮做结构化安全审查，见第 4/5 步）
+   > （安全预检命中：安全关键词 a 处、契约面 b 处 ⚠️ —— 本轮做结构化安全审查，见第 4/5 步）
 
    退出码 2 时追加，先修好重跑（多半是 base 写错）；修不好就按命中处理，照样做结构化安全审查：
    > （安全预检没跑成 ⚠️：<它的 stderr>）
@@ -118,9 +119,7 @@ description: 切换到全局者角色 —— 读 context.md 里工作者的最�
    `context_history.md` ≥ 1800 行时追加：
    > （history 2407 行 ⚠️ 建议做一次阶段封存，见 `.workflow/overseer.md`「Phase 关闭时的归档操作」）
 
-   **特例：`context_history.md` 不存在而 `context.md` 已超线** —— 说明三层历史机制
-   在本项目从未启动过，历史一直堆在 `context.md` 里。这种漏法没有「变长」的过程可察觉，
-   从第一天起就是那样。此时先建 `context_history.md` 再迁，别只做清理。
+   **特例：`context_history.md` 不存在而 `context.md` 已超线** —— 先建 `context_history.md` 再迁，别只做清理（为什么见 `.workflow/notes.md`「history 从未启动」）。
 
    本会话首次、且第 1 步的 `dmw-version.py check` 退出 3 时，再追加一句（把它列出的发现行带上）：
    > （工作流副本落后或本地改过 ⚠️：<dmw-version.py 的发现行> —— 要先升级吗?）
@@ -128,11 +127,9 @@ description: 切换到全局者角色 —— 读 context.md 里工作者的最�
    退出 1 或 2（范围算不出 / 没找到模板根；它在 stderr 里说了原因）时改追加，不能当作「没有差异」：
    > （版本检查没跑成 ⚠️：<它的 stderr 第一行>）
 
-   不是错误，是信号 —— 不阻塞本轮工作，阈值本身也是弹性的。但**行数这一段是必发的**：
-   判定条件放在输出之后，不放在输出之前 —— 写成「超线才提」等于漏检时悄无声息，
-   写成「无条件打印」则漏检表现为复述句里少一段，用户当场看得见。
+   不是错误，是信号 —— 不阻塞本轮工作，阈值本身也是弹性的。但**行数这一段是必发的**（为什么无条件打印见 `.workflow/notes.md`「复述为什么无条件打印」）。
 4. **若工作者交付了完成阶段（有「关键决策点」四项）**：
-   - **先跑 `python3 ~/.claude/scripts/handoff-check.py`**（只读，不带 `--fresh`）：它机械核对提交行与 sha、交接块三个标签与四个关键词、闸门里的 `rc=`、「当前状态」两行、工作树有无未提交改动、时间戳、交接块里有无行首 `workflow-mode:`；
+   - **先跑 `python3 ~/.claude/scripts/handoff-check.py`**（只读，不带 `--fresh`）：它机械核对提交行与 sha、交接块三个标签与四个关键词、闸门里的 `rc=`、「当前状态」三行、工作树有无未提交改动、时间戳、交接块里有无行首 `workflow-mode:`；
      退出 3 就按它列的逐条退回；它不核对内容是否属实，下面各项照旧。脚本不存在时，照实告诉用户，按下面的文字手工核对
    - **先核对提交**：「完成情况」开头应是 `` 提交：`<sha>`； ``，且 `git cat-file -t <sha>` 输出 `commit`、
      `git merge-base --is-ancestor <sha> HEAD` 退出 0（不是 HEAD 祖先的 sha，第 2 步取 base 时会被略过）。
@@ -148,11 +145,8 @@ description: 切换到全局者角色 —— 读 context.md 里工作者的最�
      然后**自己读图 / 读产出** —— 这是最终闸门，不凭工作者的自报放行
    - 架构/接口变动、偏离原计划、未解决的疑虑三项非空时，按 `.workflow/overseer.md`「全局者审查交接时」那段处理
    - **若「安全相关」非空，或第 2 步预检退出码 1（退出码 2 修不好时同此）→ 必须做结构化安全审查**，凭报告判断，不得仅凭摘要放行：
-     - 首选 invoke `critic` 子代理（`.claude/agents/critic.md`）对工作者点名的相关文件审查
-     - 注意：它是项目级 agent，只有从项目目录启动 claude 才注册 —— 从 `/root` 起
-       session 再 `cd` 进去会报 `Agent type 'critic' not found`(见 memory
-       `dual-model-critic-discovery`)。此时**退用内置 `security-reviewer`**，
-       约束只读 + 按 critic 的报告格式输出，本项目已有先例。
+     - 首选 invoke `critic` 子代理（`.claude/agents/critic.md`）对预检命中文件 + 工作者点名文件审查；预检报「契约面」时另审契约兼容性、不可逆性（`.workflow/outcome.md`「契约路径」）
+     - 拿不到 critic（报 `Agent type 'critic' not found`）时，按 `.workflow/overseer.md`「critic 子代理的可用前提」**退用内置 `security-reviewer`**，约束只读 + 按 critic 的报告格式输出；契约面命中时写明回退缺那两维
      - **两条路都不通时才停下来问，不允许因为拿不到 critic 就跳过这一步。**
    - 完成审查后，给方向或写决策到 context.md（时间戳先跑 `date '+%Y-%m-%d %H:%M'` 取）。
      放行代码时在「决策」里写「放行到 `<sha>`」，下一轮预检的 `<base>` 从这里取（第 2 步）。`<sha>` 取上面核对过的工作者提交，
@@ -160,7 +154,7 @@ description: 切换到全局者角色 —— 读 context.md 里工作者的最�
      全局者自己实现、没有工作者提交时，取自己提交后的 `git rev-parse --short HEAD`。
      工作树里未提交的改动不能放行 —— 写不出一个真实提交的 sha，就是该退回
 5. **若工作者触发切换（遇到无法决策的问题）**：
-   - **先跑 `python3 ~/.claude/scripts/handoff-check.py`**（只读，不带 `--fresh`）：这种块没有「完成情况」，它按「问题 / 已尝试 / 需要决策」三个标签查，并查时间戳、「当前状态」两行、有无行首 `workflow-mode:`、这一轮有没有写出格式正确的新块（没写或标题写错会落回上一轮的旧块，它会报 H0）；**不查提交与工作树**（切换时常有未提交的半成品）。退出 3 就按它列的退回；脚本不存在时照实告诉用户
+   - **先跑 `python3 ~/.claude/scripts/handoff-check.py`**（只读，不带 `--fresh`）：这种块没有「完成情况」，它按「问题 / 已尝试 / 需要决策」三个标签查，并查时间戳、「当前状态」三行、有无行首 `workflow-mode:`、这一轮有没有写出格式正确的新块（没写或标题写错会落回上一轮的旧块，它会报 H0）；**不查提交与工作树**（切换时常有未提交的半成品）。退出 3 就按它列的退回；脚本不存在时照实告诉用户
    - 阅读「问题 / 已尝试 / 需要决策 / 附带变动 / spec 修正」；spec 修正非空时同第 4 步逐条确认，结果写进本轮全局者条目的「spec 修正确认」
    - 交接块报「某条前提不成立」时（切换触发条件第 6 条）：核实后，把「当前状态」里原来那条「- [ ]」改成「⚠️ 已证伪」条目
      （沿用 WORKFLOW.md 模板的格式，`ctx-size.py` 按它认墓碑），列出受影响的决策 —— 工作者不改已有条目，这一步只能由你做

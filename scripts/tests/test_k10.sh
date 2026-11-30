@@ -279,6 +279,106 @@ P=$T/p8; mkproj "$P" competition
 cfg "$P" '{"overseer_prefix":"x-overseer-","calendar":[{"id":"c9","date":"2026-01-01","roles":["proposer"]}],'"$ROLES"'}'
 run_watch "$P" 2026-10-01 m
 expect iso_cwd '! grep -q "CWD: $P" "$T/log-m/call-0.txt" && grep -q "PROPOSER TEMPLATE" "$T/log-m/call-0.txt" && ! grep -q "$P" "$T/log-m/call-0.txt"'
+# 8 judging-chain keys / optional `local` column / noise band (taskbook C T1, T2a, T5).
+# Every case asserts "no exception, the other K9 criteria still give their result" (RC=0 + the expected trigger).
+ONE='"roles":{"skeptic":{"template":".workflow/templates/skeptic.md"}}'
+mk8() { # dir k9-extra-json leaderboard-rows scores-file-content
+  local d=$1; mkproj "$d" competition
+  cfg "$d" '{"overseer_prefix":"x-overseer-","k9":{"N":50,"ext_k":5,"ext_count_above":2'"$2"',"roles":["skeptic"]},'"$ONE"'}'
+  printf 'rank\tteam\tscore\tsubmissions\tbest_date\n%b' "$3" > "$d/.workflow/leaderboard.tsv"
+  printf '%b' "$4" > "$d/.workflow/scores.tsv"
+}
+rep() { cat "$1"/.workflow/reports/*.md 2>/dev/null | sed -n 2p; }
+BD='1\ta\t0.25\t2\tx\n2\tb\t0.22\t3\tx\n3\tc\t0.10\t4\tx\n'
+# 8a regression: old-format inputs (no new keys, no local column, unique pkgs) -> reason text identical to the pre-change script
+P=$T/p8a; mk8 "$P" '' '1\ta\t900\t2\tx\n2\tb\t880\t3\tx\n3\tc\t700\t4\tx\n' 'date\tpkg\tscore\nd\tp1\t850\n'
+run_watch "$P" 2026-10-01 r1
+expect old_format_pos_verbatim '[ $RC = 0 ] && [ "$(rep "$P")" = "# skeptic 报告（外部位置：最好分 850.00 < 提交 ≤5 次队伍的中位数 880.00（3 队）；提交 ≤5 次的队伍里有 2 队高于我们（阈值 2））" ]'
+expect old_keys_missing_summary 'grep -q "评判链：计分确定=未知，可见→终评=unknown）" <<<"$OUT" && ! grep -q "本地分" <<<"$OUT"'
+P=$T/p8a2; mkproj "$P" competition
+cfg "$P" '{"overseer_prefix":"x-overseer-","k9":{"N":50,"day2_date":"2026-10-01","day2_cutline_pct":3,"target_rank":1,"roles":["skeptic"]},'"$ONE"'}'
+printf 'rank\tteam\tscore\tsubmissions\tbest_date\n1\ta\t900\t2\tx\n' > "$P/.workflow/leaderboard.tsv"
+printf 'date\tpkg\tscore\nd\tp1\t850\n' > "$P/.workflow/scores.tsv"
+run_watch "$P" 2026-10-01 r2
+expect old_format_day2_verbatim '[ $RC = 0 ] && [ "$(rep "$P")" = "# skeptic 报告（第 2 天对截线：最好分 850.00 < 截线 900.00 × (1 − 3%) = 873.00）" ]'
+P=$T/p8a3; mk4 "$P" 3 2026-10-03 "800 800 800 801 800 801" 890
+awk 'BEGIN{FS=OFS="\t"} NR>1{$2="p" NR} 1' "$P/.workflow/scores.tsv" > "$P/s" && mv "$P/s" "$P/.workflow/scores.tsv"
+run_watch "$P" 2026-10-01 r3
+expect old_format_stall_verbatim '[ $RC = 0 ] && [ "$(rep "$P")" = "# skeptic 报告（停滞：近 3 包均值增量 0.67，÷3×剩余 6 名额 = 1.33 < 距截线 89.00）" ]'
+# 8b local column: header present but every value empty -> no error, stall still fires exactly as without the column
+P=$T/p8b; mk4 "$P" 3 2026-10-03 "800 800 800 801 800 801" 890
+awk 'BEGIN{FS=OFS="\t"} NR==1{print $0, "local"; next} {print $0, ""}' "$P/.workflow/scores.tsv" > "$P/s" && mv "$P/s" "$P/.workflow/scores.tsv"
+run_watch "$P" 2026-10-01 r4
+expect local_empty_no_error '[ $RC = 0 ] && grep -q "触发 1 个" <<<"$OUT" && grep -q "本地分 0 行" <<<"$OUT" && ls "$P"/.workflow/reports/*-skeptic-stall-6.md >/dev/null 2>&1'
+# 8c local column partly missing (short rows), partly non-numeric -> counted as "no local score", K9 position still fires
+P=$T/p8c; mk8 "$P" '' "$BD" 'date\tpkg\tscore\tlocal\nd\ta\t0.20\t0.37\nd\tb\t0.15\nd\tc\t0.17\tabc\n'
+run_watch "$P" 2026-10-01 r5
+expect local_bad_no_error '[ $RC = 0 ] && grep -q "触发 1 个" <<<"$OUT" && grep -q "本地分 1 行（1 行非数字，按无本地分算）" <<<"$OUT" && grep -q "外部位置" <<<"$(rep "$P")"'
+# 8d illegal judging-chain values -> treated as unknown, said so in the summary, K9 still fires
+P=$T/p8d; mk8 "$P" ',"scoring_deterministic":"yes","vis_final_relation":"maybe","n_vis":0' "$BD" 'date\tpkg\tscore\nd\ta\t0.20\n'
+run_watch "$P" 2026-10-01 r6
+expect chain_bad_values_no_error '[ $RC = 0 ] && grep -q "触发 1 个" <<<"$OUT" && grep -q "不是布尔，按未知处理" <<<"$OUT" && grep -q "按 unknown 处理" <<<"$OUT" && grep -q "n_vis=0 不是正数" <<<"$OUT"'
+# 8e noise band from n_vis (pass-rate metric): sampling sigma printed with the in/out-of-band verdict
+P=$T/p8e; mk8 "$P" ',"n_vis":60,"vis_final_relation":"split"' "$BD" 'date\tpkg\tscore\nd\ta\t0.20\n'
+run_watch "$P" 2026-10-01 r7
+expect noise_sampling '[ $RC = 0 ] && grep -q "抽样 σ=0.0516（n_vis=60" <<<"$(rep "$P")" && grep -q "差距 0.02 = 0.4σ（取较大的 σ），在 2σ 内" <<<"$(rep "$P")" && grep -q "可见→终评=split，n_vis=60" <<<"$OUT"'
+# 8f noise band from same-pkg resubmissions (repeat measurements), no n_vis
+P=$T/p8f; mk8 "$P" '' "$BD" 'date\tpkg\tscore\nd\tv6\t0.20\nd\tv6\t0.15\nd\tv14\t0.17\nd\tv14\t0.12\n'
+run_watch "$P" 2026-10-01 r8
+expect noise_rerun '[ $RC = 0 ] && grep -q "运行 σ=0.0354（同包重交 2 组）" <<<"$(rep "$P")"'
+# 8g deterministic scoring -> no noise band even with n_vis and resubmissions
+P=$T/p8g; mk8 "$P" ',"n_vis":60,"scoring_deterministic":true' "$BD" 'date\tpkg\tscore\nd\tv6\t0.20\nd\tv6\t0.15\n'
+run_watch "$P" 2026-10-01 r9
+expect noise_deterministic_silent '[ $RC = 0 ] && grep -q "外部位置" <<<"$(rep "$P")" && ! grep -q "噪声带" <<<"$(rep "$P")" && grep -q "计分确定=是" <<<"$OUT"'
+# 8h zero-variance resubmissions (identical scores) -> sigma 0 is not printed; trigger unchanged
+P=$T/p8h; mk8 "$P" '' "$BD" 'date\tpkg\tscore\nd\tv6\t0.20\nd\tv6\t0.20\n'
+run_watch "$P" 2026-10-01 r10
+expect noise_zero_variance '[ $RC = 0 ] && grep -q "外部位置" <<<"$(rep "$P")" && ! grep -q "噪声带" <<<"$(rep "$P")"'
+# 8i n_vis but score outside 0..1 -> says the sampling band cannot be derived; day2 reason carries the band too
+P=$T/p8i; mkproj "$P" competition
+cfg "$P" '{"overseer_prefix":"x-overseer-","k9":{"N":50,"n_vis":1000,"day2_date":"2026-10-01","day2_cutline_pct":3,"target_rank":1,"roles":["skeptic"]},'"$ONE"'}'
+printf 'rank\tteam\tscore\tsubmissions\tbest_date\n1\ta\t900\t2\tx\n' > "$P/.workflow/leaderboard.tsv"
+printf 'date\tpkg\tscore\nd\tv1\t850\nd\tv1\t846\n' > "$P/.workflow/scores.tsv"
+run_watch "$P" 2026-10-01 r11
+expect noise_day2_and_not_derivable '[ $RC = 0 ] && grep -q "第 2 天对截线" <<<"$(rep "$P")" && grep -q "抽样噪声推不出（最好分 850 不在 0–1" <<<"$(rep "$P")" && grep -q "运行 σ=2.83" <<<"$(rep "$P")" && grep -q "超出 2σ" <<<"$(rep "$P")"'
+# 8k both noise sources at once: sampling σ=0.0516 > rerun σ=0.0354; gap 0.09 is 1.7σ of the larger (inside 2σ)
+#    but 2.5σ of the smaller (outside), so taking the smaller σ would fail here
+P=$T/p8k; mk8 "$P" ',"n_vis":60' '1\ta\t0.30\t2\tx\n2\tb\t0.29\t3\tx\n3\tc\t0.10\t4\tx\n' 'date\tpkg\tscore\nd\tv6\t0.20\nd\tv6\t0.15\n'
+run_watch "$P" 2026-10-01 r13
+expect noise_two_sources_takes_larger '[ $RC = 0 ] && grep -q "抽样 σ=0.0516.*运行 σ=0.0354.*差距 0.09 = 1.7σ（取较大的 σ），在 2σ 内" <<<"$(rep "$P")"'
+# 8l count-above gap is measured to the threshold team: ups[thr-1]=0.40, median=0.275, ups[-1]=0.25 all differ
+P=$T/p8l; mk8 "$P" '' '1\ta\t0.50\t2\tx\n2\tb\t0.40\t2\tx\n3\tc\t0.30\t2\tx\n4\td\t0.25\t2\tx\n5\te\t0.10\t2\tx\n6\tf\t0.05\t2\tx\n' 'date\tpkg\tscore\nd\tv6\t0.20\nd\tv6\t0.15\n'
+run_watch "$P" 2026-10-01 r14
+expect count_gap_is_threshold_team '[ $RC = 0 ] && grep -q "中位数 0.28（6 队）（噪声带：运行 σ=0.0354（同包重交 1 组）；差距 0.075 = " <<<"$(rep "$P")" && grep -q "有 4 队高于我们（阈值 2）（噪声带：运行 σ=0.0354（同包重交 1 组）；差距 0.2 = 5.7σ" <<<"$(rep "$P")"'
+# 8m best exactly 0 with n_vis -> sampling σ said to be underivable (not silently 0); pkg grouped after strip ("v6" == "v6 ")
+P=$T/p8m; mk8 "$P" ',"n_vis":60' "$BD" 'date\tpkg\tscore\nd\tv6\t0\nd\tv6 \t-0.05\n'
+run_watch "$P" 2026-10-01 r15
+expect noise_binomial_endpoint_and_pkg_strip '[ $RC = 0 ] && grep -q "抽样噪声推不出（最好分 0 在端点上" <<<"$(rep "$P")" && grep -q "运行 σ=0.0354（同包重交 1 组）" <<<"$(rep "$P")"'
+# 8j leaderboard-history/ is for the scout only: a malformed snapshot there must not affect the watch
+P=$T/p8j; mk8 "$P" '' "$BD" 'date\tpkg\tscore\nd\ta\t0.20\n'
+mkdir -p "$P/.workflow/leaderboard-history"; printf 'garbage\tnot\ta\tboard\n1\tx\n' > "$P/.workflow/leaderboard-history/20261101T0000Z.tsv"
+run_watch "$P" 2026-10-01 r12
+expect history_dir_ignored '[ $RC = 0 ] && grep -q "触发 1 个" <<<"$OUT" && grep -q "排行榜 3 行" <<<"$OUT"'
+# 8z names written by one side and read by the other must match verbatim (judging-chain keys and enum values)
+TPL=$(cd "$S/../templates" && pwd)
+K9ROW=$(grep '^| K9 |' "$TPL/.workflow/overseer.md")
+ENUMS=$(python3 -c "import ast,sys;src=open(sys.argv[1],encoding='utf-8').read();print(' '.join(ast.literal_eval(src.split('VIS_FINAL_RELATIONS = ',1)[1].split(')',1)[0]+')')))" "$S/k10-watch.py")
+expect chain_enum_matches_k9_row '[ "$ENUMS" = "same split shifted unknown" ] && ( for v in $ENUMS; do grep -qF "\`$v\`" <<<"$K9ROW" || exit 1; done )'
+expect chain_keys_three_places '( for k in scoring_deterministic vis_final_relation n_vis; do grep -qF "\`$k\`" <<<"$K9ROW" && grep -qF "\"$k\"" "$TPL/.workflow/k10.example.json" && grep -qF "\"$k\"" "$S/k10-watch.py" || exit 1; done )'
+# both directions: the English enum set (script) == the K9-row mapping keys, and the K9-row Chinese labels == competition.md's four words
+expect chain_enum_cn_both_ways 'python3 - "$S/k10-watch.py" "$TPL/.workflow/overseer.md" "$TPL/.workflow/competition.md" <<"PY"
+import ast, re, sys
+src, ov, comp = (open(f, encoding="utf-8").read() for f in sys.argv[1:4])
+enums = set(ast.literal_eval(src.split("VIS_FINAL_RELATIONS = ", 1)[1].split(")", 1)[0] + ")"))
+row = next(l for l in ov.splitlines() if l.startswith("| K9 |"))
+inner = row.split("`vis_final_relation`（", 1)[1].split("）", 1)[0]
+pairs = dict(re.fullmatch(r"`([a-z]+)` (\S+)", p.strip()).groups() for p in inner.split(" / "))
+line = next(l for l in comp.splitlines() if "四选一" in l)
+cn = [w.strip() for w in line.split("用这四个词：", 1)[1].split("。", 1)[0].split(" / ")]
+ok = set(pairs) == enums and set(pairs.values()) == set(cn) and len(cn) == len(set(cn)) == len(enums)
+sys.exit(0 if ok else 1)
+PY'
+expect local_col_two_places 'grep "^- \*\*数据文件\*\*" "$TPL/WORKFLOW.md" | grep -qF "\`local\`" && grep -qF "\"local\"" "$S/k10-watch.py"'
 # ---------------- stop gate
 G() { OUT=$(cd "$1" && echo "{\"stop_hook_active\": ${3:-false}}" | env DUAL_MODEL_ROLE="$2" CLAUDE_PROJECT_DIR="$1" python3 "$S/k10-stop-gate.py" 2>&1); }
 P=$T/g1; mkdir -p "$P/.workflow/reports" "$P/.workflow/responses"

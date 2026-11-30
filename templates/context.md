@@ -13,6 +13,8 @@
 
 _尚未开始，等待全局者写入初始方向。_
 
+**最终评判：** _待开工确认_　<!-- 常驻行（骨架）。开工确认时全局者改成「见 `docs/outcome-chain.md`；读回：<具体读什么>」或「无外部评判：使用者 = 用户本人，当场用」（比赛模式写「见 `docs/external-baseline.md`；读回：终评榜」，研究模式写「见 `docs/research-claim.md`；预留：<一句话>；已动用 <n>/<上限> 次」，见 .workflow/research.md）；规则见 .workflow/outcome.md。工作者不改这一行；handoff-check H6 判它在不在、核对取值，都只提示 -->
+
 ### 工作模式
 
 <!-- 常驻小节。开工确认后，全局者在本注释下方单独写一行模式行：行首顶格写 workflow-mode，
@@ -25,7 +27,7 @@ _未选模式。_
 | 旋钮 | 本项目取值 | 为什么和默认值不同 | 用户同意日期 |
 |---|---|---|---|
 
-**第三者召唤日历与 K9 参数：** 见 `.workflow/k10.json`（开工确认时由全局者按用户拍板的值写入，改动要用户同意；由 cron 上的 `k10-watch.py` 读取）。分数表 `.workflow/scores.tsv`、排行榜 `.workflow/leaderboard.tsv` 的格式见 WORKFLOW.md「K10 第三者」。
+**第三者召唤日历与 K9 参数：** 见 `.workflow/k10.json`（开工确认时由全局者按用户拍板的值写入，改动要用户同意；由 cron 上的 `k10-watch.py` 读取）。分数表 `.workflow/scores.tsv`、排行榜 `.workflow/leaderboard.tsv` 的格式见 WORKFLOW.md「模式写在哪」的「数据文件」一条。
 
 **例外记录：**　<!-- 每次绕过默认值，追加一行「- 【例外:<名>】 YYYY-MM-DD 理由」；复审后追加「- 【例外已复审:<名>】 YYYY-MM-DD 结论」。只追加，不删 -->
 
@@ -35,7 +37,9 @@ _未选模式。_
 
 <!-- 稳定，极少改动。只放影响后续所有工作的决策。用指针，不复制 spec 内容 -->
 
-_无，等首次跨 phase 决策后填入。_
+- 契约路径：无（_待开工确认_：开工确认时全局者改写，见 .workflow/outcome.md「契约路径」）
+
+_其余约定：无，等首次跨 phase 决策后填入。_
 
 ---
 

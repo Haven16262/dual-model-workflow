@@ -63,7 +63,7 @@ flowchart LR
 
 每个项目里有哪些文件、各自做什么、谁读谁写,以 [`templates/WORKFLOW.md`](templates/WORKFLOW.md) 的「文件分工」表为准。这里有意不写数量 —— 抄过来的数字会和模板走散。最常碰的几个:
 
-- **`WORKFLOW.md`** —— 两个角色共用的游戏规则:工作者的职责、触发切换的条件、`context.md` 的写入格式。每次 session 启动两个模型都先读它,确保行为一致。只有全局者要读的规则(工作模式、第三者审查、Phase 关闭、交接审查)在 **`.workflow/overseer.md`** 里,由全局者通读;工作者平时不读,任务行或 `WORKFLOW.md` 里的指针点名某一章时才去读那一章。
+- **`WORKFLOW.md`** —— 两个角色共用的游戏规则:工作者的职责、触发切换的条件、`context.md` 的写入格式。每次 session 启动两个模型都先读它,确保行为一致。只有全局者要读的规则(工作模式、第三者审查、Phase 关闭、交接审查)在 **`.workflow/overseer.md`** 里,由全局者通读;工作者平时不读,任务行或 `WORKFLOW.md` 里的指针点名某一章时才去读那一章。比赛模式的细则（评判链、终选、噪声带）在 **`.workflow/competition.md`**，只在做开局外部基准、到方向检查点和终选前读。项目模式的细则（从本地闸门到最终评判的成败链、闸门清单、闸门削弱预检、契约路径）在 **`.workflow/outcome.md`**，开工确认、写完成标准、审查交接和 phase 关闭时读。研究模式的细则（判定预留：看到任何结果之前写下要判的结论，预留一份迭代回路看不见、只用一次、不当闸门的证据）在 **`.workflow/research.md`**，研究模式开工和审查交接时读；**`.workflow/notes.md`** 放从常驻文件挪出的例子和掌故（为守字节预算）。
 - **`CLAUDE.md`** —— 项目级启动指令:每次 session 必须 (1) 读 `WORKFLOW.md`,(2) 读 `context.md`(先看顶部当前状态,再看最新历史),(3) 复述「我是[角色],当前任务是:[摘要]」再开始。
 - **`context.md`** —— 整个工作流的核心。顶部 `## 当前状态`(全局者每轮覆盖,放最新任务清单;工作者只往其中 backlog、未验证的前提 末尾追加,不覆盖)+ 仅追加的历史记录(每次写入留一条带时间戳的记录)。
 
@@ -129,7 +129,8 @@ cp -r templates/. ~/.dual-model/templates/
 #     k10-*.py 是可选的第三者审查钩子与值班,拷贝进去无副作用
 mkdir -p ~/.claude/scripts
 #     handoff-check.py 机械核对工作者的交接块(提交 sha、必填字段、闸门结果里的 `rc=`),两个角色都会运行
-cp scripts/security-scan.sh scripts/dual-model-mode.sh scripts/k10-*.py scripts/ctx-*.py scripts/sessions-md.py scripts/handoff-check.py ~/.claude/scripts/
+#     gate-diff.sh 是闸门削弱预检(删测试、跳过标记、净删断言),全局者每轮在 security-scan.sh 旁运行
+cp scripts/security-scan.sh scripts/gate-diff.sh scripts/dual-model-mode.sh scripts/k10-*.py scripts/ctx-*.py scripts/sessions-md.py scripts/handoff-check.py ~/.claude/scripts/
 
 # 3. 在 shell 配置里导出你的 DeepSeek key(绝不要提交进仓库)
 echo 'export DEEPSEEK_API_KEY="sk-your-deepseek-key"' >> ~/.bashrc
@@ -172,6 +173,7 @@ Copy-Item -Recurse -Force templates\.workflow "$env:USERPROFILE\.dual-model\temp
 # 2b. 安装安全预检脚本(在 Git Bash 下运行,Git Bash 随 Git for Windows 提供,Claude Code 并不自带)
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\scripts" | Out-Null
 Copy-Item scripts\security-scan.sh "$env:USERPROFILE\.claude\scripts\"
+Copy-Item scripts\gate-diff.sh "$env:USERPROFILE\.claude\scripts\"
 #     K10 钩子(可选,Python):钩子命令依次试 python3、python,只用真能跑起来的那个(Git Bash 里的 python3
 #     可能是商店占位符);脚本强制 UTF-8 输入输出。2026-09-29 MSI 已测到字节层,CC 里端到端待测。
 #     值班 k10-watch.py 依赖 cron + flock,Windows 上没有配。
@@ -260,7 +262,7 @@ cc-init        # 复制 WORKFLOW.md + CLAUDE.md + context.md + .claude/{commands
 
 配套给全局者加一条硬规则:**只要安全项非空,就必须 invoke `critic` 子代理**(定义在 [`templates/.claude/agents/critic.md`](templates/.claude/agents/critic.md),用 Haiku 跑)去读相关文件并返回结构化审查报告,不能只看摘要。这把"必须读代码"规则操作化了 —— 全局者自己仍不读大量文件,由 critic 子代理代读并出报告,全局者凭报告判断。
 
-但这仍留了一个缺口:逃生口的开关挂在工作者自报上,而模型会反射性填「无」(见下面的告诫)。对策是加一层不依赖自报的客观触发器:全局者每次审查前先跑 [`scripts/security-scan.sh`](scripts/security-scan.sh) —— 纯本地 `grep` 扫 diff 新增行(零 token、不调模型),命中认证/密钥、SQL、命令执行、路径穿越、外部请求等安全敏感关键词就报警。**脚本命中或安全项非空,二者任一,都强制走 `critic` 子代理审查。**命中不等于真有问题,只是把审查从"可选"升级为"必须",脚本给的是触发信号,不是结论。
+但这仍留了一个缺口:逃生口的开关挂在工作者自报上,而模型会反射性填「无」(见下面的告诫)。对策是加一层不依赖自报的客观触发器:全局者每次审查前先跑 [`scripts/security-scan.sh`](scripts/security-scan.sh) —— 纯本地 `grep` 扫 diff 新增行(零 token、不调模型),命中认证/密钥、SQL、命令执行、路径穿越、外部请求等安全敏感关键词就报警。**脚本命中或安全项非空,二者任一,都强制走 `critic` 子代理审查。**命中不等于真有问题,只是把审查从"可选"升级为"必须",脚本给的是触发信号,不是结论。项目在 `context.md` 里写了契约路径(`契约路径：`)时,改动落在这些路径下的文件(含纯删除)也算命中(「契约面」),审查另加契约兼容性、不可逆性两维。同一个 base 还跑一个姊妹脚本 [`scripts/gate-diff.sh`](scripts/gate-diff.sh),查闸门有没有被削弱:删测试文件、新增跳过标记、净删断言。
 
 ## 这个补丁不会自动生效(诚实的告诫)
 
@@ -414,8 +416,9 @@ scripts/     # security-scan.sh —— bash,两端都能跑(Windows 走 Git Bash
 #              ctx-size.py + ctx-pointers.py —— context.md 长度与悬空指针检查,全局者每轮运行
 #              sessions-md.py —— 会话注册表,每次交接运行
 #              handoff-check.py —— 机械核对工作者的交接块,交接前运行、全局者接手时再运行
+#              gate-diff.sh —— 闸门削弱预检(bash),全局者每轮在 security-scan.sh 旁运行
 #              k10-watch.py / k10-stop-gate.py / k10-subagent-report.py —— 可选:第三者审查(K10)
-#              tests/ —— bash test_dual_model_mode.sh ; test_k10.sh ; test_security_scan.sh ; test_ctx_pointers.sh ; test_sessions_md.sh(测试套件只支持 Linux,未移植到 Windows)
+#              tests/ —— bash test_dual_model_mode.sh ; test_k10.sh ; test_security_scan.sh ; test_gate_diff.sh ; test_labels.sh ; test_ctx_pointers.sh ; test_sessions_md.sh(测试套件只支持 Linux,未移植到 Windows)
 docs/        # docs/design/ 是设计记录(模板为什么这么写);工作流图在 diagrams.md(中文)/ diagrams.en.md(英文)
 skills/      # allow-once —— 装进 ~/.claude/skills/
 channel-starter/ # 可选:专用信件信道仓库的起步包(见 CROSS-MACHINE.md)

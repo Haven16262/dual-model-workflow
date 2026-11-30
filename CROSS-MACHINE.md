@@ -235,6 +235,7 @@ It prompts even under `bypassPermissions`.
 >
 > 同时有一条**本文档没有的第三条通道正在试**：**黑板**（一个带 `db` 能力的 Artifact），
 > 只承载「**现在怎样**」这类可变的当前状态 —— 仓库答「当时怎样」，`SendMessage` 答「你现在就该动了」。
+> ⛔ **2026-11-19 黑板已退役**：「现在怎样」改写进最新一封信，内容一律落仓库；见 `project-channel` 的 `protocols/SPEC.md` 附录 A。
 > ✅ **协议已定稿 v1（2026-09-13）**，规格见 `project-channel` 的 `protocols/SPEC.md`；
 > 原 `drafts/cross-session-protocol/` 已于 2026-09-30 删除。信件档案在 `project-channel` 的 `channels/20260910-跨会话消息效率/`。
 >
