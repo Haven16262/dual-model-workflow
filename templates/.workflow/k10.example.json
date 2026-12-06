@@ -1,5 +1,5 @@
 {
-  "_说明": "复制为 .workflow/k10.json；开工确认时由全局者按用户拍板的值填写，之后改动要用户同意。k10-watch.py 读它。k9 里的 ext_k / ext_count_above（绝对数）或 ext_count_above_pct（按该组队数的百分比取整，至少 1；两个二选一，都填算配置错误）/ day2_date + day2_cutline_pct / fixed_X 各管一条判据，不填（删掉该键或填 null）就不判那一条。k9 里的 scoring_deterministic（true/false，null=未知）、vis_final_relation（same/split/shifted/unknown）、n_vis（可选）抄评判链的结论，中英对照见 overseer.md 旋钮表 K9 行；值班只读不判，缺键按未知。",
+  "_说明": "复制为 .workflow/k10.json；开工确认时由全局者按用户拍板的值填写，之后改动要用户同意。k10-watch.py 读它。k9 里的 ext_k / ext_count_above（绝对数）或 ext_count_above_pct（按该组队数的百分比取整，至少 1；两个二选一，都填算配置错误）/ day2_date + day2_cutline_pct / fixed_X 各管一条判据，不填（删掉该键或填 null）就不判那一条。k9 里的 scoring_deterministic（true/false，null=未知）、vis_final_relation（same/split/shifted/unknown）、n_vis（可选）抄评判链的结论，中英对照见 overseer.md 旋钮表 K9 行；值班只读不判，缺键按未知。k9.end_date 过后，k10-watch 往 .workflow/reports/ 写一份到期提醒（每个日期值一次）；end_date 只是里程碑时改成下一个日期，到期会再提醒。",
   "overseer_prefix": "<机器前缀->-<项目 slug>-overseer-",
   "calendar": [
     {

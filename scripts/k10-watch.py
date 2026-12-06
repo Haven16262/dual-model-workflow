@@ -20,6 +20,11 @@ WORKFLOW.md「工作模式与旋钮表」K9、K10 两行的机械部分。由 cr
        （否则离散分数的纯噪声每次判定约 16–22% 误报）；最好分低于截线时不加这条；
        增量 ÷ N × 剩余名额 < 距目标差（有排行榜时；剩余名额只算今天之后的天数）；
        没有排行榜时，用增量 × N < fixed_X（即近 N 包合计增量口径）。
+     - end_date：`k9.end_date` 已过（今天 > end_date，与 pitstop audit-cron 同一口径），且这个日期值还没提醒过
+       → 在 `.workflow/reports/k10-end-date-<日期>.md` 写一份提醒（S1：比赛结束就关 Phase、摘 cron 行；
+       end_date 只是里程碑就改成下一个日期），随门铃通知全局者。每个日期值只提醒一次（记在 state 的 end_notified），
+       改了 end_date 就按新日期重新武装。提醒文件已存在时不覆盖（先写文件、再落盘状态、最后响门铃：
+       崩溃最多让门铃少响一次，文件仍在，Stop 钩子照样要求回应）。end_date 不是 YYYY-MM-DD 时退出码记为 2，不连累其他判据。
   4. 触发先按（触发, 角色）入队并落盘，再逐个启动第三者（`claude -p`）。成功的报告原样写进
      `.workflow/reports/`；失败的记录写进 `.workflow/k10-failures/`（不进 reports，免得 Stop 钩子
      要求回应一份失败记录），下一轮重试，累计 MAX_ATTEMPTS 次仍失败就放弃并记日志。
@@ -224,6 +229,36 @@ def judge_calendar(cfg, state):
     return checked, triggers
 
 
+def judge_end(cfg, state):
+    """end_date 到期提醒的判定 → (checked, 要提醒的日期或 None)。没填 end_date 不判；不是 YYYY-MM-DD 抛 ValueError。"""
+    end = (cfg.get("k9") or {}).get("end_date")
+    if not end:
+        return [], None
+    end = str(end)
+    past = today() > date.fromisoformat(end)
+    return [f"end_date:{end}"], (end if past and end not in state["end_notified"] else None)
+
+
+def write_end_notice(proj, end):
+    """写到期提醒（已存在就不覆盖，见文件头第 3 步）。只出一个编号 S1，Stop 钩子按它查回应。"""
+    out = proj / ".workflow/reports" / f"k10-end-date-{end}.md"
+    if out.exists():
+        return out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(
+        f"<!-- k10-watch: end_date notice end_date={end} -->\n"
+        f"# k10-watch 到期提醒（k9.end_date {end} 已过；写于 {today()} UTC）\n\n"
+        f"S1 `.workflow/k10.json` 的 `k9.end_date`（{end}）已过，k10-watch 的 cron 行仍在每轮运行。"
+        "请交用户二选一，回应写一行「S1 交用户：<用户的选择>」：\n"
+        "- 比赛 / 项目已结束：关闭当前 Phase；按 `.workflow/overseer.md`「定时任务的摘除」把指向本项目的 cron 行"
+        "列给用户，用户当面确认后摘除，并在「跨 Phase 关键约定」那一条记「cron 已摘：<日期>」。\n"
+        "- end_date 只是里程碑：经用户同意把 `k9.end_date` 改成下一个日期；新日期过后 k10-watch 会再提醒一次。"
+        "（end_date 过后停滞判据的剩余名额按 0 算。）\n\n"
+        "每个 end_date 值只提醒一次，记在 `.workflow/k10-state.json` 的 `end_notified`。\n",
+        encoding="utf-8")
+    return out
+
+
 def judge_k9(cfg, state, scores, board):
     """K9 判定：外部位置（中位数 / 高于我们的队数 / 第 2 天对截线）+ 停滞。算不出时抛 ValueError。"""
     checked, triggers = [], []
@@ -364,7 +399,8 @@ def main():
         return 2
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
     state_path = wf / "k10-state.json"
-    state = {"calendar_fired": [], "k9_last_judged": 0, "position_fired": False, "day2_fired": False, "pending": []}
+    state = {"calendar_fired": [], "k9_last_judged": 0, "position_fired": False, "day2_fired": False, "pending": [],
+             "end_notified": []}
     if state_path.exists():
         state.update(json.loads(state_path.read_text(encoding="utf-8")))
 
@@ -374,6 +410,13 @@ def main():
     code = 0
     try:
         checked, triggers = judge_calendar(cfg, state)
+        end = None
+        try:
+            c0, end = judge_end(cfg, state)
+            checked += c0
+        except ValueError as e:
+            log(f"{proj}: k9.end_date 不是 YYYY-MM-DD：{e}（到期提醒本轮不判；其他判据照常）")
+            code = 2
         scores = board = None
         summary = ""
         try:
@@ -405,6 +448,12 @@ def main():
         save()
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%MZ")
         written = []
+        if end:  # 先写文件，再落盘状态，门铃最后随第三者报告一起响（见文件头第 3 步）
+            out = write_end_notice(proj, end)
+            state["end_notified"].append(end)
+            save()
+            written.append(out)
+            log(f"  到期提醒：k9.end_date {end} 已过 → {out}")
         for job in list(state["pending"]):
             job["attempts"] += 1
             save()

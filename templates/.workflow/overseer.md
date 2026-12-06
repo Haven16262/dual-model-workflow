@@ -1,4 +1,4 @@
-<!-- dmw-template: .workflow/overseer.md r9 sha=c5aa6b6bffdb -->
+<!-- dmw-template: .workflow/overseer.md r10 sha=3be0639d4b3d -->
 # 全局者手册（从 WORKFLOW.md 拆出）
 
 > 本文件是 `WORKFLOW.md` 里**只有全局者需要读**的部分，正文原样搬来，没有改写。全局者读多少、什么时候读，以 `/as-overseer` 第 1 步的写法为准。
@@ -112,7 +112,7 @@
 > 接上一块「工作模式与旋钮表」里的「K10 第三者」。其中「数据文件」一条留在 `WORKFLOW.md`（工作者也要写那两个文件）。
 <!-- 原 WORKFLOW.md 第 258–261 行：K10：部署、定时任务的摘除、输入隔离的实际强度 -->
 - **部署：** 把 `scripts/` 下的 `dual-model-mode.sh`、`k10-*.py`、`ctx-*.py`、`security-scan.sh`、`gate-diff.sh`、`sessions-md.py`、`handoff-check.py` 拷到 `~/.claude/scripts/`（`ctx-*.py`、`security-scan.sh` 和 `gate-diff.sh` 不属于 K10，是 `/as-overseer` 每轮都要跑的；`sessions-md.py` 也不属于 K10，是每次交接都要跑的；`handoff-check.py` 也不属于 K10，是工作者交接前、全局者接手时跑的；一并拷）。模板版本检查脚本 `dmw-version.py` 只在作者的私有仓里，公开仓没有：有就拷，没有就跳过，`/as-overseer` 第 1 步对它缺失已写了兜底。钩子命令在脚本缺失或找不到能运行的 Python 时，按模式处理。比赛模式（`context.md` 里有 `workflow-mode: competition`）：在脚本本该起作用的地方每回合拦一次，即全局者结束回合（Stop），以及 `K10_AGENT_TYPES` 里的子代理结束（SubagentStop）。拦截原因里写明缺什么、怎么修，要求全局者转告用户，并在修好前自己核对回应；子代理要在最终回复第一行标明「报告未落盘」。非比赛模式怎么处理、拦几次、怎么不死循环见 `.workflow/notes.md`「K10 钩子拦截细节」。项目 `.claude/settings.json` 挂上两个钩子（`cc-init` 会拷模板）；由用户在 crontab 里加一行 `*/30 * * * * flock -n /tmp/k10-<项目>.lock ~/.claude/scripts/k10-watch.py <项目目录> >> <日志> 2>&1`。
-- **定时任务的摘除（与上一条「由用户在 crontab 里加一行」成对）：** 项目挂 cron 行（如 `k10-watch.py <项目目录>`）时，全局者在 `context.md` 的「跨 Phase 关键约定」里记一条，写三件事：行的原文、谁批准、**摘除条件**（默认：`k10.json` 的 `k9.end_date` 过后，或项目结项，取先到者）。crontab 是本机状态，这一条是这行存在过的唯一记录；记在「跨 Phase 关键约定」而不是别处，是因为「当前状态」的轮换部分每轮覆盖、「本 Phase 历史」会随 phase 关闭归档走，记在那两处都会丢。结项时，全局者先 `crontab -l | grep <项目目录>` 列出指向本项目的全部行交给用户；**用户当面确认后**才由用户或经他批准的会话摘除（不得自行 `crontab -e`/覆写）；随后在同一条上记「cron 已摘：<日期>」。
+- **定时任务的摘除（与上一条「由用户在 crontab 里加一行」成对）：** 项目挂 cron 行（如 `k10-watch.py <项目目录>`）时，全局者在 `context.md` 的「跨 Phase 关键约定」里记一条，写三件事：行的原文、谁批准、**摘除条件**（默认：`k10.json` 的 `k9.end_date` 过后，或项目结项，取先到者）。end_date 过后 k10-watch 往 `reports/` 写一份到期提醒（每个日期一次），回应交用户：结束就按下文摘除，是里程碑就改下一个日期。为什么只能记在这里见 `.workflow/notes.md`「cron 行为什么记在跨 Phase 关键约定」。结项时，全局者先 `crontab -l | grep <项目目录>` 列出指向本项目的全部行交给用户；**用户当面确认后**才由用户或经他批准的会话摘除（不得自行 `crontab -e`/覆写）；随后在同一条上记「cron 已摘：<日期>」。
 - **输入隔离的实际强度：** 质疑者、侦察者、合规验证者在项目目录里启动，只给只读工具（Read / Grep / Glob / WebSearch / WebFetch）。提出者、复现者在隔离目录启动，目录里只放规则或规格的副本。**隔离 = 不告诉它路径 + 工具白名单；用绝对路径越界读取，没有东西拦。** 本机 CC 沙箱是关的，没有文件系统层的兜底。
 
 

@@ -379,6 +379,41 @@ ok = set(pairs) == enums and set(pairs.values()) == set(cn) and len(cn) == len(s
 sys.exit(0 if ok else 1)
 PY'
 expect local_col_two_places 'grep "^- \*\*数据文件\*\*" "$TPL/WORKFLOW.md" | grep -qF "\`local\`" && grep -qF "\"local\"" "$S/k10-watch.py"'
+# 9 end_date notice (2026-12-06 brief k10-end-date): past end_date -> one reminder report + doorbell; not before; not twice;
+#   a new end_date re-arms; an existing notice file is not overwritten (crash between write and state save); bad date -> exit 2
+P=$T/p9; mkproj "$P" competition
+cfg "$P" '{"overseer_prefix":"x-overseer-","k9":{"N":50,"slots_per_day":1,"end_date":"2026-10-03","roles":["skeptic"]},'"$ROLES"'}'
+EN="$P/.workflow/reports/k10-end-date-2026-10-03.md"
+run_watch "$P" 2026-10-03 e1
+expect end_on_day_quiet '[ $RC = 0 ] && grep -q "end_date:2026-10-03" <<<"$OUT" && [ ! -e "$EN" ] && [ -z "$(ls "$T/log-e1")" ]'
+run_watch "$P" 2026-10-04 e2
+expect end_past_notice '[ $RC = 0 ] && [ -f "$EN" ] && grep -q "到期提醒" <<<"$OUT" && grep -q "门铃：已送达" <<<"$OUT" && grep -qF "$EN" "$T/log-e2/call-0.txt" && [ "$(ls "$T/log-e2" | wc -l)" = 1 ]'
+expect end_notice_body 'grep -q "^S1 .*2026-10-03" "$EN" && grep -q "摘" "$EN" && grep -q "下一个日期" "$EN" && grep -q "\"2026-10-03\"" "$P/.workflow/k10-state.json"'
+expect end_notice_gate 'G0=$(cd "$P" && env -u DUAL_MODEL_ROLE CLAUDE_PROJECT_DIR="$P" python3 "$S/k10-stop-gate.py" --check </dev/null 2>&1); grep -q "k10-end-date-2026-10-03.md 缺" <<<"$G0"'
+mkdir -p "$P/.workflow/responses"; echo "S1 交用户：改到 2026-10-10" > "$P/.workflow/responses/k10-end-date-2026-10-03.md"
+expect end_notice_answerable 'G0=$(cd "$P" && env -u DUAL_MODEL_ROLE CLAUDE_PROJECT_DIR="$P" python3 "$S/k10-stop-gate.py" --check </dev/null 2>&1); grep -q "未回应 0 份" <<<"$G0"'
+run_watch "$P" 2026-10-05 e3
+expect end_once '[ $RC = 0 ] && [ -z "$(ls "$T/log-e3")" ] && ! grep -q "到期提醒：" <<<"$OUT" && [ "$(ls "$P/.workflow/reports" | wc -l)" = 1 ]'
+cfg "$P" '{"overseer_prefix":"x-overseer-","k9":{"N":50,"slots_per_day":1,"end_date":"2026-10-10","roles":["skeptic"]},'"$ROLES"'}'
+run_watch "$P" 2026-10-06 e4
+expect end_moved_quiet '[ $RC = 0 ] && grep -q "end_date:2026-10-10" <<<"$OUT" && [ -z "$(ls "$T/log-e4")" ]'
+run_watch "$P" 2026-10-11 e5
+expect end_rearmed '[ $RC = 0 ] && [ -f "$P/.workflow/reports/k10-end-date-2026-10-10.md" ] && grep -q "门铃：已送达" <<<"$OUT"'
+P=$T/p9b; mkproj "$P" competition
+cfg "$P" '{"overseer_prefix":"x-overseer-","k9":{"N":50,"slots_per_day":1,"end_date":"2026-10-03","roles":["skeptic"]},'"$ROLES"'}'
+mkdir -p "$P/.workflow/reports"; echo "S1 KEEP-ME" > "$P/.workflow/reports/k10-end-date-2026-10-03.md"
+run_watch "$P" 2026-10-04 e6
+expect end_crash_no_overwrite '[ $RC = 0 ] && grep -q "KEEP-ME" "$P/.workflow/reports/k10-end-date-2026-10-03.md" && [ "$(ls "$T/log-e6" | wc -l)" = 1 ]'
+run_watch "$P" 2026-10-05 e7
+expect end_crash_then_once '[ -z "$(ls "$T/log-e7")" ]'
+P=$T/p9c; mkproj "$P" competition
+cfg "$P" '{"overseer_prefix":"x-overseer-","calendar":[{"id":"cb","date":"2026-10-01","roles":["skeptic"]}],"k9":{"N":50,"slots_per_day":1,"end_date":"2026/10/03","roles":["skeptic"]},'"$ROLES"'}'
+run_watch "$P" 2026-10-04 e8
+expect end_bad_date '[ $RC = 2 ] && grep -q "end_date.*不是 YYYY-MM-DD" <<<"$OUT" && ls "$P"/.workflow/reports/*-skeptic-cb.md >/dev/null 2>&1 && ! ls "$P"/.workflow/reports/k10-end-date-* >/dev/null 2>&1'
+P=$T/p9d; mkproj "$P" competition
+cfg "$P" '{"overseer_prefix":"x-overseer-","k9":{"N":50,"slots_per_day":1,"roles":["skeptic"]},'"$ROLES"'}'
+run_watch "$P" 2026-10-04 e9
+expect end_absent_not_checked '[ $RC = 0 ] && ! grep -q "end_date" <<<"$OUT" && [ ! -d "$P/.workflow/reports" ]'
 # ---------------- stop gate
 G() { OUT=$(cd "$1" && echo "{\"stop_hook_active\": ${3:-false}}" | env DUAL_MODEL_ROLE="$2" CLAUDE_PROJECT_DIR="$1" python3 "$S/k10-stop-gate.py" 2>&1); }
 P=$T/g1; mkdir -p "$P/.workflow/reports" "$P/.workflow/responses"
