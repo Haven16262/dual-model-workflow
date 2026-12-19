@@ -129,6 +129,26 @@ printf 'date\tpkg\tscore\nd\tp\t10\nd\tp\t10\nd\tp\t12\nd\tp\t13\n' > "$P/.workf
 run_watch "$P" 2026-10-01 l
 expect k9_uncomputable '[ $RC = 2 ] && grep -q "算不出" <<<"$OUT"'
 expect k9_error_recorded 'grep -q "\"last_k9_error\": \"20" "$P/.workflow/k10-state.json"'
+# 6b2 configured K9 without data: never had any -> say so, exit 0; had it and lost it -> exit 2; calendar unaffected
+P=$T/p7g; mkproj "$P" competition
+cfg "$P" '{"overseer_prefix":"x-overseer-","k9":{"N":2,"fixed_X":-99,"ext_k":3,"target_rank":2,"day2_date":"2026-10-01","day2_cutline_pct":50,"roles":["skeptic"]},'"$ROLES"'}'
+run_watch "$P" 2026-10-01 g1
+expect gap_new_project '[ $RC = 0 ] && grep -q "未判：没有 scores.tsv" <<<"$OUT" && grep -q "没有 leaderboard.tsv" <<<"$OUT"'
+run_watch "$P" 2026-10-01 g2
+expect gap_new_project_stays_quiet '[ $RC = 0 ]'
+printf 'date\tpkg\tscore\nd\tp\t850\n' > "$P/.workflow/scores.tsv"
+printf 'rank\tteam\tscore\tsubmissions\tbest_date\n1\ta\t860\t9\tx\n' > "$P/.workflow/leaderboard.tsv"
+run_watch "$P" 2026-10-01 g3
+expect gap_short_board '[ $RC = 0 ] && grep -q "排行榜只有 1 行，不足 target_rank 2" <<<"$OUT" && ! grep -q "没有 scores.tsv" <<<"$OUT"'
+printf '2\tb\t800\t9\tx\n' >> "$P/.workflow/leaderboard.tsv"
+run_watch "$P" 2026-10-01 g4
+expect gap_none_when_complete '[ $RC = 0 ] && ! grep -q "未判" <<<"$OUT" && grep -q "k9_position, k9_day2, k9_stall" <<<"$OUT"'
+mv "$P/.workflow/leaderboard.tsv" "$P/lb"; run_watch "$P" 2026-10-01 g5
+expect gap_board_lost '[ $RC = 2 ] && grep -q "没有 leaderboard.tsv.*以前有过" <<<"$OUT" && grep -q "k9_stall" <<<"$OUT"'
+mv "$P/lb" "$P/.workflow/leaderboard.tsv"; mv "$P/.workflow/scores.tsv" "$P/sc"; run_watch "$P" 2026-10-01 g6
+expect gap_scores_lost '[ $RC = 2 ] && grep -q "没有 scores.tsv.*以前有过" <<<"$OUT"'
+mv "$P/sc" "$P/.workflow/scores.tsv"; run_watch "$P" 2026-10-01 g7
+expect gap_recovers '[ $RC = 0 ] && ! grep -q "未判" <<<"$OUT"'
 # 6c K9 error must not swallow a due calendar entry (verifier round 10 D)
 P=$T/p7c; mkproj "$P" competition
 cfg "$P" '{"overseer_prefix":"x-overseer-","calendar":[{"id":"cz","date":"2026-01-01","roles":["skeptic"]}],"k9":{"N":2,"roles":["skeptic"]},'"$ROLES"'}'

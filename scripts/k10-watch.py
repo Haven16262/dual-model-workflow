@@ -36,7 +36,8 @@ WORKFLOW.md「工作模式与旋钮表」K9、K10 两行的机械部分。由 cr
   外部位置、第 2 天两条判据的触发理由里附噪声带（只展示，不改判据）；计分确定时不附。
 
 输出：每轮都打印「查了 N 个触发条件（…），触发 M 个」；不会输出「没有新东西」。
-退出码：0 正常；1 有第三者或门铃失败（已记日志）；2 输入不全，范围算不出（例如缺 k10.json）。
+退出码：0 正常；1 有第三者或门铃失败（已记日志）；2 输入不全，范围算不出（例如缺 k10.json，
+或以前读到过的 scores.tsv / leaderboard.tsv 现在没了；从没有过的只在汇总行写「未判」）。
 """
 import copy
 import json
@@ -259,6 +260,31 @@ def write_end_notice(proj, end):
     return out
 
 
+def k9_gaps(cfg, state, scores, board):
+    """配了 K9 判据、但这轮缺数据判不了的 → (说明列表, 是不是以前有过、现在没了)。
+    新项目还没有分数是正常的：只写进汇总行，不报错（否则永远报警）；以前读到过、现在没了才算范围算不出。"""
+    k9 = cfg.get("k9")
+    if not k9:
+        return [], False
+    tr = k9.get("target_rank", 10)
+    day2 = k9.get("day2_date") and k9.get("day2_cutline_pct") is not None and not state["day2_fired"]
+    checks = [("scores", bool(scores), "没有 scores.tsv 的分数（K9 判据都没判）")]
+    if k9.get("ext_k") is not None or day2:
+        checks.append(("board", bool(board), "没有 leaderboard.tsv 的数据（外部位置 / 第 2 天没判）"))
+        if day2 and board:
+            checks.append(("cutline", len(board) >= tr, f"排行榜只有 {len(board)} 行，不足 target_rank {tr}（第 2 天没判）"))
+    seen = state.setdefault("k9_seen", [])
+    gaps, lost = [], False
+    for key, ok, text in checks:
+        had = key in seen or (key == "scores" and state["k9_last_judged"] > 0)
+        if ok and key not in seen:
+            seen.append(key)
+        elif not ok:
+            gaps.append(text + ("，以前有过" if had else ""))
+            lost = lost or had
+    return gaps, lost
+
+
 def judge_k9(cfg, state, scores, board):
     """K9 判定：外部位置（中位数 / 高于我们的队数 / 第 2 天对截线）+ 停滞。算不出时抛 ValueError。"""
     checked, triggers = [], []
@@ -425,6 +451,11 @@ def main():
             # 在副本上判，全部成功后再合并：否则先写进去的 position_fired / day2_fired
             # 会在后面的停滞判据抛错时被 finally 存下来，触发就永久丢了（verifier 第十一轮 J）。
             summary = chain_summary(cfg, scores)
+            gaps, lost = k9_gaps(cfg, state, scores, board)
+            if gaps:
+                summary = "；".join(filter(None, [summary, "未判：" + "、".join(gaps)]))
+            if lost:
+                code = 2
             k9_state = copy.deepcopy(state)
             c2, t2 = judge_k9(cfg, k9_state, scores, board)
             k9_state["last_k9_error"] = None
